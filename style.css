@@ -53,6 +53,20 @@
 #body a:hover {
   text-decoration: underline;
 }
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 550;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.remember input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
 #connection {
   font-size: 13px;
   padding: 10px;

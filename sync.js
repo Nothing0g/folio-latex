@@ -1,4 +1,4 @@
-// The token lives only in this module's active session, never in IndexedDB.
+// The sync client holds the active token in memory. The UI manages opt-in persistence.
 const repo = "Nothing0g/folio-resumes";
 const api = "https://api.github.com/repos/" + repo;
 const utf8 = new TextEncoder();
@@ -131,8 +131,15 @@ export function githubSync(host) {
         body: body ? JSON.stringify(body) : undefined,
       });
       if (!r.ok) {
-        if (r.status === 401)
-          throw Error("Token expired or invalid. Reconnect GitHub.");
+        if (r.status === 401) {
+          const error = Error("Token expired or revoked. Reconnect GitHub.");
+          error.expired = true;
+          if (session === s && s.ready) {
+            disconnect();
+            host.expired(error.message);
+          }
+          throw error;
+        }
         if (r.status === 404 || r.status === 403)
           throw Error(
             "Check private repository access, Contents read/write permission and API limits.",
@@ -150,7 +157,7 @@ export function githubSync(host) {
     set("Checking access…", "pending");
     try {
       const r = await request("");
-      if (session !== s) return;
+      if (session !== s) return false;
       if (
         !r.private ||
         r.full_name.toLowerCase() !== repo.toLowerCase() ||
@@ -163,6 +170,7 @@ export function githubSync(host) {
       throw e;
     }
     await run(true);
+    return session === s && s.ready;
   }
   async function run(force = false) {
     const s = session;

@@ -1093,6 +1093,7 @@ function isDemo(q) {
   );
 }
 sync = githubSync({
+  expired: (message) => forgetDevice(message),
   projects: () => state.projects,
   status: syncStatus,
   isDemo,
@@ -1132,6 +1133,124 @@ function syncLink(url, text) {
   a.rel = "noopener noreferrer";
   box.append(a);
 }
+// Credentials are isolated from project data and never serialized in exports.
+let remembered = false,
+  restoring = false,
+  generation = 0,
+  restoreTimer;
+const channel =
+  typeof BroadcastChannel === "function"
+    ? new BroadcastChannel(key + "-auth")
+    : null;
+function credentialStore(mode, change) {
+  return new Promise((resolve, reject) => {
+    if (!db) return reject(Error("Storage unavailable"));
+    const tx = db.transaction("studio", mode);
+    const request = change(tx.objectStore("studio"));
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+const credentialKey = "github:folio-resumes:v1";
+const additionalData = new TextEncoder().encode(key + credentialKey);
+async function rememberToken(token, attempt) {
+  const secret = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData },
+    secret,
+    new TextEncoder().encode(token),
+  );
+  if (attempt !== generation || !sync.connected()) return;
+  await credentialStore("readwrite", (s) =>
+    s.put({ secret, iv, cipher }, credentialKey),
+  );
+  if (attempt === generation) remembered = true;
+}
+function refreshPanel() {
+  if (dlg.open && $("#connection")) syncPanel();
+}
+function resetSession() {
+  generation++;
+  clearTimeout(restoreTimer);
+  restoring = false;
+  remembered = false;
+  sync.disconnect();
+}
+if (channel)
+  channel.onmessage = (e) => {
+    if (e.data === "forget") {
+      resetSession();
+      refreshPanel();
+    }
+  };
+async function forgetDevice(message = "Disconnected · device forgotten") {
+  resetSession();
+  try {
+    await credentialStore("readwrite", (s) => s.delete(credentialKey));
+    channel?.postMessage("forget");
+    syncStatus(message, message.includes("expired") ? "error" : "local");
+  } catch {
+    remembered = true;
+    syncStatus(
+      "Unable to remove the saved connection. Retry or revoke the token on GitHub.",
+      "error",
+    );
+  }
+  refreshPanel();
+}
+async function restoreConnection() {
+  if (!db || sync.connected() || restoring) return;
+  const attempt = ++generation;
+  restoring = true;
+  clearTimeout(restoreTimer);
+  try {
+    const record = await credentialStore("readonly", (s) =>
+      s.get(credentialKey),
+    );
+    if (attempt !== generation || !record) return;
+    remembered = true;
+    if (!navigator.onLine) {
+      syncStatus("Offline · reconnecting when online", "pending");
+      return;
+    }
+    syncStatus("Reconnecting…", "pending");
+    const raw = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: record.iv, additionalData },
+      record.secret,
+      record.cipher,
+    );
+    if (attempt === generation)
+      await sync.connect(new TextDecoder().decode(raw));
+  } catch (e) {
+    if (attempt !== generation) return;
+    if (e.expired) {
+      await forgetDevice(e.message);
+      return;
+    }
+    if (e.name === "OperationError") {
+      await forgetDevice("Saved connection unavailable. Reconnect GitHub.");
+      return;
+    }
+    syncStatus(
+      "Could not reconnect. Check your network and repository access.",
+      "error",
+    );
+    if (remembered) restoreTimer = setTimeout(restoreConnection, 60000);
+  } finally {
+    if (attempt === generation) {
+      restoring = false;
+      refreshPanel();
+    }
+  }
+}
+window.addEventListener("online", () => {
+  if (remembered && !sync.connected()) restoreConnection();
+});
 function syncPanel() {
   show("Private GitHub sync");
   const msg = el("strong");
@@ -1170,21 +1289,32 @@ function syncPanel() {
         },
         "rotate-ccw",
       );
+    note(
+      remembered
+        ? "Remembered in this browser. Folio reconnects automatically."
+        : "This connection lasts until the tab reloads.",
+    );
     action(
-      "Disconnect this tab",
+      remembered ? "Disconnect and forget device" : "Disconnect this tab",
       () => {
-        sync.disconnect();
-        syncPanel();
+        if (remembered) forgetDevice();
+        else {
+          resetSession();
+          syncPanel();
+        }
       },
       "log-out",
     );
+  } else if (remembered || restoring) {
+    if (!restoring) primary("Retry connection", restoreConnection);
+    action("Forget device", () => forgetDevice(), "log-out");
   } else {
     syncLink(
       "https://github.com/settings/personal-access-tokens/new?name=Folio%20sync&contents=write",
       "Create a fine-grained token ↗",
     );
     note(
-      "Choose Only select repositories → folio-resumes. Set Contents to Read and write. Paste the token here only. It stays in memory until you disconnect or reload.",
+      "Choose Only select repositories → folio-resumes. Set Contents to Read and write. Enter the token here once per trusted browser.",
     );
     const field = el("input");
     field.type = "password";
@@ -1192,13 +1322,32 @@ function syncPanel() {
     field.placeholder = "github_pat_…";
     field.setAttribute("aria-label", "Private repository token");
     box.append(field);
+    const label = el("label"),
+      remember = el("input");
+    remember.type = "checkbox";
+    remember.checked = !!db;
+    remember.disabled = !db;
+    label.className = "remember";
+    label.append(remember, "Remember this device");
+    box.append(label);
+    note(
+      "Use only on a personal device. Anyone using this browser profile can access your synced projects. Uncheck for a temporary session.",
+    );
     const b = action("Connect and sync all projects", async () => {
+      const attempt = ++generation,
+        keep = remember.checked;
       const token = field.value.trim();
       field.value = "";
       b.disabled = true;
       try {
-        await sync.connect(token);
-        if (dlg.open && msg.isConnected) syncPanel();
+        if ((await sync.connect(token)) && attempt === generation && keep) {
+          try {
+            await rememberToken(token, attempt);
+          } catch {
+            toast("Connected for this tab only. Could not save sign-in.");
+          }
+        }
+        if (attempt === generation) refreshPanel();
       } catch (e) {
         syncStatus(e.message, "error");
       } finally {
@@ -1220,3 +1369,4 @@ icons();
 apply();
 layout("split");
 switchTo(state.current);
+restoreConnection();
