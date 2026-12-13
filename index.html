@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Folio • LaTeX Studio</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="vendor/codemirror.css" />
+    <link rel="stylesheet" href="vendor/show-hint.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <button id="brand" title="Projects">
+        <svg style="width: 33px; height: 33px" viewBox="0 0 36 36">
+          <defs>
+            <linearGradient id="a" x2=".7" y2="1">
+              <stop stop-color="#9983ff" />
+              <stop offset="1" stop-color="#5036e6" />
+            </linearGradient>
+          </defs>
+          <path
+            fill="url(#a)"
+            d="M3 11Q3 3 11 3H34Q32 13 24 13H13V25Q13 32 3 34Z"
+          />
+          <path fill="#7552fa" d="M16 16H29Q27 25 19 25H16Z" /></svg
+        ><strong>Folio</strong>
+      </button>
+      <b class="slash">/</b
+      ><button id="projects">
+        <span id="name"></span><i data-lucide="chevron-down"></i>
+      </button>
+      <span id="saved" title="Stored in this browser"
+        ><i data-lucide="circle-check"></i><span>Saved</span></span
+      >
+      <div id="views"></div>
+      <div class="space"></div>
+      <div class="group">
+        <button id="run" title="Compile (Ctrl + Enter)">
+          <i data-lucide="play"></i><span>Compile</span></button
+        ><button id="options" title="Compiler settings">
+          <i data-lucide="chevron-down"></i>
+        </button>
+      </div>
+      <button id="download" title="Download PDF" disabled>
+        <i data-lucide="download"></i><span>Download PDF</span>
+      </button>
+    </header>
+    <main>
+      <nav id="rail"></nav>
+      <section id="editor">
+        <div class="bar">
+          <button id="tab">
+            <i data-lucide="file-code-2"></i><span></span></button
+          ><button id="add" title="Add a file">
+            <i data-lucide="plus"></i>
+          </button>
+          <div class="space"></div>
+          <div id="format"></div>
+        </div>
+        <div id="find" hidden>
+          <input placeholder="Find" aria-label="Find" /><input
+            placeholder="Replace"
+            aria-label="Replace"
+          /><button id="next">Next</button><button id="all">Replace all</button
+          ><button id="closeFind">×</button>
+        </div>
+        <div id="code"></div>
+        <footer>
+          <button id="compiler">pdfLaTeX</button><span id="cursor"></span>
+          <div class="space"></div>
+          <span id="words"></span
+          ><button id="logs"><i data-lucide="terminal"></i>Logs</button>
+        </footer>
+      </section>
+      <div id="divider"></div>
+      <section id="viewer">
+        <div class="bar">
+          <i data-lucide="file-text"></i><b>PDF Preview</b>
+          <div class="space"></div>
+          <div id="zoom"></div>
+        </div>
+        <div id="paper">
+          <div id="pages"></div>
+          <div id="loading">Loading LaTeX engine…</div>
+        </div>
+        <footer>
+          <button id="status" aria-live="polite">Starting…</button>
+          <div class="space"></div>
+          <span id="page"></span>
+        </footer>
+      </section>
+    </main>
+    <dialog>
+      <div class="heading">
+        <h2></h2>
+        <button id="close"><i data-lucide="x"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div id="toast" hidden></div>
+    <input type="file" id="upload" hidden multiple />
+    <script src="vendor/lucide.min.js"></script>
+    <script src="vendor/index.js"></script>
+    <script src="vendor/codemirror.js"></script>
+    <script src="vendor/stex.js"></script>
+    <script src="vendor/closebrackets.js"></script>
+    <script src="vendor/searchcursor.js"></script>
+    <script src="vendor/show-hint.js"></script>
+    <script src="vendor/comment.js"></script>
+    <script src="vendor/active-line.js"></script>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

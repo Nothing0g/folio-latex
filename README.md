@@ -1,0 +1,27 @@
+# Folio
+
+[Open the LaTeX studio](https://nothing0g.github.io/folio-latex/)
+
+Folio is a personal résumé editor. Start with the fictional sample, open the project menu to import a .tex file or ZIP, or create a cover letter. The first load downloads roughly 95 MB of compiler data. Use a current desktop browser for the best experience.
+
+## Working on applications
+
+- Press Ctrl + Enter to compile, or leave automatic compilation on. Download PDF saves the last successful result when the source is current.
+- Use the project menu to duplicate a résumé for each job. Save named snapshots under History. Opening a snapshot creates a copy.
+- Use Files to add images, styles and sections. Star the root document. Use the outline to jump between sections and Snippets for reusable content.
+- Resume review compares common terms in a job description with extracted PDF text. It uses simple word matches and cannot predict an employer's screening decisions.
+- Ctrl + F opens find and replace. Ctrl + Space suggests commands. Ctrl + / toggles comments.
+
+## Storage and limits
+
+Compilation happens in a web worker. The app stores projects, snapshots and snippets in this browser's IndexedDB. There is no account, collaboration or cloud backup. Use one tab at a time. Export project ZIPs regularly, especially before clearing browser data or moving devices. ZIPs contain source files only. Never commit private résumé data to this public repository.
+
+This build provides pdfLaTeX and XeLaTeX with a subset of TeX Live. Some fonts and packages are unavailable. Import missing dependencies with your project or switch templates. Use trusted inputs. Imports are limited to 30 MB and compilation runs have a 45-second timeout.
+
+## Build
+
+Use Node.js 22.13 or newer with npm, curl and tar. Run `npm ci --ignore-scripts` then `npm run build`. Serve the resulting dist directory over HTTP, for example with `python -m http.server 8000 --directory dist`. Opening index.html directly does not support workers. The build downloads a pinned WasmTeX archive (435 MB) and checks its SHA-256 digest. The deployment workflow publishes only dist. Select GitHub Actions as the Pages source on a fork.
+
+## Components and source
+
+Folio uses [WasmTeX 0.1.1](https://github.com/bofeizhu/wasmtex), [compiler assets and license inventory](https://github.com/bofeizhu/wasmtex/releases/tag/assets-v0.1.1), [TeX Live](https://www.tug.org/texlive/), CodeMirror, PDF.js, fflate, Lucide, Inter and JetBrains Mono. The build copies respective licenses into vendor and tex/licenses.json. See packages.cjs for the extra package selection. All third-party materials retain their respective licenses.

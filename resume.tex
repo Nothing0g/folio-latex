@@ -1,0 +1,82 @@
+\documentclass[12pt,letterpaper]{article}
+
+% Packages
+\usepackage[margin=0.72in]{geometry}
+\usepackage{titlesec, enumitem, xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{lmodern}
+
+% Styling
+\definecolor{accent}{HTML}{493DA1}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\titleformat{\section}
+  {\large\bfseries\color{accent}}{}{0em}{}
+  [\vspace{-1pt}\titlerule]
+\setlist[itemize]{leftmargin=1.4em, itemsep=2pt,
+  topsep=5pt, parsep=0pt}
+
+\begin{document}
+
+% Header
+\begin{center}
+  {\Huge\bfseries Alex Morgan}\\[6pt]
+  {\large Product Designer}\\[8pt]
+  San Francisco, CA \enspace$\cdot$\enspace
+  \href{mailto:alex@example.com}{alex@example.com}
+  \enspace$\cdot$\enspace
+  \href{https://example.com}{alexmorgan.design}
+\end{center}
+
+% Experience
+\section*{Experience}
+\textbf{Senior Product Designer} \hfill 2023 -- Present\\
+\textit{Linear} \hfill San Francisco, CA
+\begin{itemize}
+  \item Redesigned project planning for distributed teams,
+  reducing time to create a roadmap by 35\%.
+  \item Built a shared library of 60+ accessible components
+  used across desktop and mobile products.
+  \item Partnered with engineering to introduce keyboard
+  shortcuts for the ten most frequent actions.
+\end{itemize}
+
+\medskip
+\textbf{Product Designer} \hfill 2020 -- 2023\\
+\textit{Figma} \hfill San Francisco, CA
+\begin{itemize}
+  \item Simplified onboarding for new design teams,
+  increasing first-week activation by 24\%.
+  \item Led 30 user interviews to understand how designers
+  and developers share feedback on prototypes.
+\end{itemize}
+
+\medskip
+\textbf{Design Intern} \hfill Summer 2019\\
+\textit{Studio North} \hfill Oakland, CA
+\begin{itemize}
+  \item Tested a mobile ticketing prototype with 12 commuters
+  and simplified the checkout flow from six steps to three.
+\end{itemize}
+
+\section*{Selected Projects}
+\textbf{Forma} \enspace\textit{Design System} \hfill 2024\\
+Created an open-source UI kit with light and dark themes,
+responsive layouts, and documented accessibility guidelines.
+
+\medskip
+\textbf{Field Notes} \enspace\textit{Mobile App} \hfill 2023\\
+Designed a journaling app that pairs voice memos with
+location-based reminders for field researchers.
+
+\section*{Education}
+\textbf{California College of the Arts} \hfill 2016 -- 2020\\
+BFA in Interaction Design \hfill San Francisco, CA
+
+\section*{Skills}
+\textbf{Design:} Interaction design, prototyping, user research,
+design systems, usability testing\\[4pt]
+\textbf{Tools:} Figma, Framer, Illustrator, After Effects, HTML,
+CSS, JavaScript
+
+\end{document}
