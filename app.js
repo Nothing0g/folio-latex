@@ -26,7 +26,7 @@ function button(parent, icon, title, fn, label = "") {
 }
 function show(title) {
   box.replaceChildren();
-  $("h2").textContent = title;
+  $("dialog h2").textContent = title;
   if (!dlg.open) dlg.showModal();
   queueMicrotask(icons);
 }
@@ -170,6 +170,8 @@ function report(t, c = "") {
   status.className = c;
 }
 function changed() {
+  p.modified = Date.now();
+  queueExplorer();
   latestPdf.delete(p);
   revision++;
   save();
@@ -282,6 +284,7 @@ async function draw() {
   if (id === drawId) {
     if (!pages.childElementCount) pages.classList.add("enter");
     pages.replaceChildren(group);
+    updatePageNumber();
   }
 }
 let resize;
@@ -302,6 +305,42 @@ function sep(parent) {
   s.className = "sep";
   parent.append(s);
 }
+const paging = $("#paging");
+let activePage = 1;
+function updatePageNumber() {
+  const nodes = pages.children;
+  paging.hidden = nodes.length < 2;
+  if (paging.hidden) return;
+  const middle = paper.scrollTop + paper.clientHeight / 2;
+  activePage = 1;
+  for (let i = 1; i < nodes.length; i++)
+    if (nodes[i].offsetTop <= middle) activePage = i + 1;
+  $("#pageNumber").textContent = activePage + " / " + nodes.length;
+  paging.firstElementChild.disabled = activePage === 1;
+  paging.lastElementChild.disabled = activePage === nodes.length;
+}
+function goPage(n) {
+  const c = pages.children[n - 1];
+  if (c)
+    paper.scrollTo({
+      top: c.offsetTop - 12,
+      behavior: matchMedia("(prefers-reduced-motion:reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+}
+button(paging, "chevron-up", "Previous page", () => goPage(activePage - 1));
+button(paging, null, "Go to page", () =>
+  ask("Go to page", String(activePage), (v) => {
+    let n = Number(v);
+    if (Number.isInteger(n) && n >= 1 && n <= pages.children.length) {
+      dlg.close();
+      goPage(n);
+    } else note("Enter a page number from 1 to " + pages.children.length);
+  }),
+).id = "pageNumber";
+button(paging, "chevron-down", "Next page", () => goPage(activePage + 1));
+paper.addEventListener("scroll", updatePageNumber, { passive: true });
 const z = $("#zoom");
 button(z, "minus", "Zoom out", () => setZoom(zoom - 0.1));
 const percent = button(z, null, "Reset zoom", () => setZoom(1), "100%");
@@ -347,7 +386,14 @@ $("#divider").onpointerdown = (e) => {
   target.onpointermove = (m) =>
     document.body.style.setProperty(
       "--split",
-      Math.max(25, Math.min(72, ((m.clientX - 59) * 100) / innerWidth)) + "%",
+      Math.max(
+        25,
+        Math.min(
+          72,
+          ((m.clientX - $("#editor").getBoundingClientRect().left) * 100) /
+            innerWidth,
+        ),
+      ) + "%",
     );
   target.onlostpointercapture = () => {
     target.onpointermove = null;
@@ -432,6 +478,7 @@ cm.on("change", () => {
 function openFile(name) {
   dlg.close();
   p.file = name;
+  queueExplorer();
   cm.swapDoc(new CodeMirror.Doc(p.files[name], "stex"));
   $("#cursor").textContent = "Ln 1, Col 1";
   $("#tab span").textContent = name;
@@ -443,6 +490,7 @@ function openFile(name) {
 }
 function switchTo(index) {
   state.current = index;
+  clearTimeout(timer);
   p = state.projects[index];
   openFile(p.file);
   revision++;
@@ -450,6 +498,7 @@ function switchTo(index) {
   pdf?.destroy();
   pdf = bytes = null;
   pages.replaceChildren();
+  paging.hidden = true;
   pages.classList.remove("enter");
   $("#page").textContent = $("#words").textContent = log = "";
   $("#download").disabled = true;
@@ -461,8 +510,12 @@ function switchTo(index) {
 }
 function create(q) {
   delete q.cloud;
+  q.uid = crypto.randomUUID();
+  q.modified = Date.now();
+  q.folder = "";
+  q.favorite = false;
   state.projects.push(q);
-  switchTo(state.projects.length - 1);
+  enterProject(q);
 }
 function insert(t) {
   dlg.close();
@@ -533,53 +586,17 @@ $("#all").onclick = () => {
   toast(n + " replacements");
 };
 
-function projects() {
-  show("Projects");
-  for (let [i, q] of state.projects.entries()) {
-    let d = row(),
-      b = action(q.name, () => switchTo(i), "folder", d);
-    if (q === p) b.className = "active";
-    button(d, "pencil", "Rename", () =>
-      ask("Rename project", q.name, (n) => {
-        q.name = n;
-        $("#name").textContent = p.name;
-        document.title = p.name + " • Folio";
-        save();
-        projects();
-      }),
-    );
-    button(d, "copy", "Duplicate", () =>
-      ask("Duplicate project", q.name + " copy", (n) =>
-        create({ ...structuredClone(q), name: n, versions: [] }),
-      ),
-    );
-    if (state.projects.length > 1)
-      button(d, "trash-2", "Delete", () =>
-        remove("Delete " + q.name + "?", () => {
-          if (q.cloud) (state.ignored ??= []).push(q.cloud.id);
-          state.projects.splice(i, 1);
-          switchTo(Math.max(0, state.projects.indexOf(p)));
-        }),
-      );
-  }
-  primary("New project", templates);
-  action("Import .tex or ZIP project", () => upload(true), "upload");
-  action("Export current project as ZIP", exportZip, "archive");
-  note(
-    "Connect private GitHub sync to use projects on another device. Deleting a project here removes only this browser’s copy.",
-  );
-}
-function exportZip() {
+function exportZip(target = p) {
+  if (!target.files) target = p;
   const data = Object.fromEntries(
-    Object.entries(p.files).map(([k, v]) => [
+    Object.entries(target.files).map(([k, v]) => [
       k,
       typeof v === "string" ? fflate.strToU8(v) : v,
     ]),
   );
-  download(p.name + ".zip", fflate.zipSync(data), "application/zip");
+  download(target.name + ".zip", fflate.zipSync(data), "application/zip");
 }
-function templates() {
-  show("New project");
+function templates(preselect) {
   const items = [
     ["Modern resume", demo],
     [
@@ -600,6 +617,13 @@ function templates() {
       "\\documentclass{article}\n\n\\begin{document}\nHello, world!\n\\end{document}",
     ],
   ];
+  if (typeof preselect === "number") {
+    const [name, src] = items[preselect];
+    return ask("Project name", name, (n) =>
+      create(project(n, { "main.tex": src })),
+    );
+  }
+  show("New project");
   for (let [name, src] of items)
     action(
       name,
@@ -649,52 +673,79 @@ function upload(asProject) {
   const input = $("#upload");
   input.value = "";
   input.onchange = async () => {
-    const set = [...input.files];
-    if (!set.length) return;
+    const picked = [...input.files];
+    if (!picked.length) return;
+    const batch =
+      asProject &&
+      picked.length > 1 &&
+      picked.every((f) => /\.zip$/i.test(f.name));
+    const groups = batch ? picked.map((f) => [f]) : [picked];
+    const imported = [];
     try {
-      let incoming = {},
-        total = 0;
-      function put(k, v) {
-        if (!valid(k) || k in incoming || (!asProject && k in p.files))
-          throw Error("Invalid or duplicate path: " + k);
-        total += v.length;
-        if (total > 30000000) throw Error("Files exceed 30 MB.");
-        incoming[k] = /\.(tex|bib|txt|sty|cls|cfg|bst|def|md|clo|ltx)$/i.test(k)
-          ? fflate.strFromU8(v)
-          : v;
+      for (const set of groups) {
+        let incoming = {},
+          total = 0;
+        function put(k, v) {
+          if (!valid(k) || k in incoming || (!asProject && k in p.files))
+            throw Error("Invalid or duplicate path: " + k);
+          total += v.length;
+          if (total > 30000000) throw Error("Files exceed 30 MB.");
+          incoming[k] = /\.(tex|bib|txt|sty|cls|cfg|bst|def|md|clo|ltx)$/i.test(
+            k,
+          )
+            ? fflate.strFromU8(v)
+            : v;
+        }
+        for (let file of set) {
+          if (file.size > 30000000) throw Error("File exceeds 30 MB.");
+          let data = new Uint8Array(await file.arrayBuffer());
+          if (/\.zip$/i.test(file.name)) {
+            let size = 0;
+            const unpacked = fflate.unzipSync(data, {
+              filter: (f) => {
+                if (f.name.endsWith("/") || f.name.startsWith("__MACOSX/"))
+                  return false;
+                size += f.originalSize;
+                if (size > 30000000) throw Error("ZIP exceeds 30 MB.");
+                return true;
+              },
+            });
+            for (let [k, v] of Object.entries(unpacked)) put(k, v);
+          } else put(file.name, data);
+        }
+        if (asProject) {
+          let entry = Object.keys(incoming)
+            .filter((k) => /\.tex$/i.test(k))
+            .sort(
+              (a, b) =>
+                Number(/main\.tex$/i.test(b)) - Number(/main\.tex$/i.test(a)) ||
+                Number(incoming[b].includes("\\documentclass")) -
+                  Number(incoming[a].includes("\\documentclass")),
+            )[0];
+          if (!entry) throw Error("No .tex document found in " + set[0].name);
+          const q = project(
+            set[0].name.replace(/\.[^.]+$/, ""),
+            incoming,
+            entry,
+          );
+          if (batch) {
+            identify(q);
+            q.modified = Date.now();
+            imported.push(q);
+          } else create(q);
+        } else {
+          Object.assign(p.files, incoming);
+          changed();
+          files();
+        }
       }
-      for (let file of set) {
-        if (file.size > 30000000) throw Error("File exceeds 30 MB.");
-        let data = new Uint8Array(await file.arrayBuffer());
-        if (/\.zip$/i.test(file.name)) {
-          let size = 0;
-          const unpacked = fflate.unzipSync(data, {
-            filter: (f) => {
-              if (f.name.endsWith("/") || f.name.startsWith("__MACOSX/"))
-                return false;
-              size += f.originalSize;
-              if (size > 30000000) throw Error("ZIP exceeds 30 MB.");
-              return true;
-            },
-          });
-          for (let [k, v] of Object.entries(unpacked)) put(k, v);
-        } else put(file.name, data);
-      }
-      if (asProject) {
-        let entry = Object.keys(incoming)
-          .filter((k) => /\.tex$/i.test(k))
-          .sort(
-            (a, b) =>
-              Number(/main\.tex$/i.test(b)) - Number(/main\.tex$/i.test(a)) ||
-              Number(incoming[b].includes("\\documentclass")) -
-                Number(incoming[a].includes("\\documentclass")),
-          )[0];
-        if (!entry) throw Error("No .tex document found.");
-        create(project(set[0].name.replace(/\.[^.]+$/, ""), incoming, entry));
-      } else {
-        Object.assign(p.files, incoming);
-        changed();
-        files();
+      if (batch) {
+        state.projects.push(...imported);
+        save(true);
+        dlg.close();
+        goHome();
+        choose("all");
+        toast(imported.length + " projects imported");
       }
     } catch (e) {
       show("Import failed");
@@ -936,29 +987,34 @@ function review() {
 function settings() {
   show("Settings");
   action("Private GitHub sync", syncPanel, "cloud");
-  note("Compiler");
-  for (let [engine, title] of [
-    ["pdftex", "pdfLaTeX"],
-    ["xetex", "XeLaTeX"],
-  ]) {
-    let b = action(
-      title,
-      () => {
-        p.engine = engine;
-        $("#compiler").textContent = title;
-        changed();
-        settings();
-      },
-      engine === p.engine ? "circle-check" : "circle",
+  if (!onHome()) {
+    note("Compiler");
+    for (let [engine, title] of [
+      ["pdftex", "pdfLaTeX"],
+      ["xetex", "XeLaTeX"],
+    ]) {
+      let b = action(
+        title,
+        () => {
+          p.engine = engine;
+          $("#compiler").textContent = title;
+          changed();
+          settings();
+        },
+        engine === p.engine ? "circle-check" : "circle",
+      );
+      if (engine === p.engine) b.className = "active";
+    }
+  } else
+    note(
+      "Stars, tags, Archive and Trash are stored in this browser. You can import multiple ZIP projects at once.",
     );
-    if (engine === p.engine) b.className = "active";
-  }
   action(
     "Auto-compile " + (state.auto ? "on" : "off"),
     () => {
       state.auto = !state.auto;
       save();
-      if (state.auto) compile();
+      if (state.auto && !onHome()) compile();
       else clearTimeout(timer);
       settings();
     },
@@ -998,6 +1054,10 @@ function settings() {
   );
 }
 function apply() {
+  $("#appearance").innerHTML = state.dark
+    ? '<i data-lucide="sun"></i>'
+    : '<i data-lucide="moon"></i>';
+  icons();
   document.body.classList.toggle("dark", !!state.dark);
   document.body.style.setProperty("--size", state.size + "px");
   cm.refresh();
@@ -1017,7 +1077,8 @@ function logs() {
   box.append(pre);
 }
 for (let [icon, title, fn] of [
-  ["files", "Project files", files],
+  ["house", "All projects", goHome],
+  ["files", "Files and outline", toggleExplorer],
   ["search", "Find and replace", search],
   ["list-tree", "Document outline", outline],
   ["layout-template", "Templates", templates],
@@ -1044,7 +1105,8 @@ for (let [icon, title, fn] of [
     $("#rail").append(gap);
   }
 }
-$("#projects").onclick = $("#brand").onclick = projects;
+$("#brand").onclick = goHome;
+$("#projects").onclick = () => manageProject(p, true);
 $("#tab").onclick = files;
 $("#add").onclick = add;
 $("#compiler").onclick = $("#options").onclick = settings;
@@ -1057,7 +1119,19 @@ $("#download").onclick = () => {
 window.addEventListener(
   "keydown",
   (e) => {
-    if (dlg.open || !(e.ctrlKey || e.metaKey)) return;
+    if (dlg.open) return;
+    if (onHome()) {
+      if (
+        (e.key === "/" && e.target.tagName !== "INPUT") ||
+        ((e.ctrlKey || e.metaKey) && e.key === "f")
+      ) {
+        e.preventDefault();
+        $("#query input").focus();
+      }
+      if (e.key === "Escape") $("#home").classList.remove("drawer");
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey)) return;
     let fn = {
       Enter: compile,
       s: () => save(true),
@@ -1079,6 +1153,16 @@ function syncStatus(message, kind) {
   syncMessage = message;
   syncKind = kind;
   cloudButton.dataset.kind = kind;
+  $("#deskSync").dataset.kind = kind;
+  $("#deskSync span").textContent =
+    kind === "ok"
+      ? "Synced"
+      : kind === "error"
+        ? "Sync issue"
+        : kind === "local"
+          ? "Local only"
+          : "Syncing";
+  $("#deskSync").title = message;
   cloudButton.title = "GitHub · " + message;
   const current = $("#connection");
   if (current) current.textContent = message;
@@ -1099,14 +1183,25 @@ sync = githubSync({
   isDemo,
   ignored: (id) => state.ignored?.includes(id),
   pdf: (q) => latestPdf.get(q),
-  persist: () => save(true, true),
+  persist: () => {
+    save(true, true);
+    if (onHome()) renderHome();
+  },
   add(q) {
-    if (state.projects.length === 1 && isDemo(p) && !p.cloud) {
+    identify(q);
+    q.modified = Date.now();
+    if (state.projects.length === 1 && isDemo(p) && !p.cloud && !p.folder) {
       state.projects[0] = q;
-      switchTo(0);
+      if (onHome()) {
+        p = q;
+        state.current = 0;
+        save(true, true);
+        renderHome();
+      } else enterProject(q, true);
     } else {
       state.projects.push(q);
       save(true, true);
+      if (onHome()) renderHome();
       toast("Downloaded " + q.name);
     }
   },
@@ -1115,7 +1210,9 @@ sync = githubSync({
     const open = q.file;
     Object.assign(q, remote, { versions: q.versions });
     if (typeof q.files[open] === "string") q.file = open;
-    if (p === q) switchTo(state.current);
+    q.modified = Date.now();
+    if (onHome()) renderHome();
+    else if (p === q) switchTo(state.current);
     save(true, true);
     toast("Updated " + q.name + " from GitHub");
   },
@@ -1125,6 +1222,546 @@ sync = githubSync({
     toast("Both devices edited this project. Kept both copies.");
   },
 });
+// Local workspace preferences stay separate from the files synced to GitHub.
+const onHome = () => document.body.classList.contains("at-home");
+const selected = new Set();
+let folder = "all",
+  tag = "",
+  outlineTimer;
+const folders = [
+  ["all", "All projects", "layers"],
+  ["starred", "Starred", "star"],
+  ["archive", "Archive", "archive"],
+  ["trash", "Trash", "trash-2"],
+];
+const palette = ["#8564ee", "#219676", "#d37c42", "#508ae6", "#d65387"];
+function identify(q) {
+  q.uid ??= crypto.randomUUID();
+  q.tags ??= [];
+}
+function textNode(parent, type, text, cls) {
+  const d = el(type);
+  d.textContent = text;
+  if (cls) d.className = cls;
+  parent.append(d);
+  return d;
+}
+function workspaceSave() {
+  save(true, true);
+  if (onHome()) renderHome();
+}
+function enterProject(q, replace = false) {
+  if (!q || q.folder === "trash") return goHome();
+  identify(q);
+  dlg.close();
+  const link = "#project/" + q.uid;
+  if (location.hash !== link)
+    history[replace ? "replaceState" : "pushState"](null, "", link);
+  document.body.classList.remove("at-home");
+  $("#home").classList.remove("drawer");
+  $("#find").hidden = true;
+  $("#explorer").hidden =
+    mobile.matches || !(state.sidebar ?? innerWidth >= 1200);
+  layout("split");
+  switchTo(state.projects.indexOf(q));
+  renderExplorer();
+  cm.refresh();
+}
+function goHome() {
+  dlg.close();
+  if (location.hash)
+    history.pushState(null, "", location.pathname + location.search);
+  document.body.classList.add("at-home");
+  document.title = "Projects • Folio";
+  selected.clear();
+  renderHome();
+}
+function route() {
+  const q = state.projects.find((q) => location.hash === "#project/" + q.uid);
+  if (q && q.folder !== "trash") enterProject(q, true);
+  else goHome();
+}
+function initWorkspace() {
+  state.projects.forEach(identify);
+  state.tags ??= [];
+  const logo = $("#brand svg").cloneNode(true);
+  logo.querySelector("linearGradient").id = "homeGradient";
+  logo.querySelector("path").setAttribute("fill", "url(#homeGradient)");
+  $("#homeBrand img").replaceWith(logo);
+  $("#order").value = state.sort || "recent";
+  $("#order").onchange = (e) => {
+    state.sort = e.target.value;
+    workspaceSave();
+  };
+  $("#newProject").onclick = $("#mobileNew").onclick = templates;
+  $("#importProject").onclick = $("#importTop").onclick = () => upload(true);
+  $("#homeSettings").onclick = settings;
+  $("#deskSync").onclick = syncPanel;
+  $("#appearance").onclick = () => {
+    state.dark = !state.dark;
+    apply();
+    workspaceSave();
+  };
+  $("#newTag").onclick = () => newTag([]);
+  $("#query input").oninput = () => {
+    selected.clear();
+    renderRows();
+  };
+  $("#drawer").onclick = () => $("#home").classList.toggle("drawer");
+  $("#desk").addEventListener("click", (e) => {
+    if (!e.target.closest("#drawer")) $("#home").classList.remove("drawer");
+  });
+  $("#plusFile").onclick = add;
+  $("#manage").onclick = files;
+  $("#hideTree").onclick = toggleExplorer;
+  for (let [i, name] of [
+    [3, "Blank document"],
+    [0, "Modern resume"],
+    [1, "Classic resume"],
+    [2, "Cover letter"],
+  ]) {
+    const b = button($("#starterCards"), null, name, () => templates(i));
+    b.className = "starter sample" + i;
+    const art = textNode(b, "div", "", "sheetArt");
+    if (i === 3) art.innerHTML = '<i data-lucide="plus"></i>';
+    else {
+      const sheet = textNode(art, "div", "", "mini");
+      for (let j = 0; j < 19; j++) sheet.append(el("i"));
+    }
+    textNode(b, "span", name);
+  }
+  window.addEventListener("popstate", route);
+  save(true, true);
+  route();
+}
+function choose(f, t = "") {
+  folder = f;
+  tag = t;
+  selected.clear();
+  $("#query input").value = "";
+  $("#home").classList.remove("drawer");
+  renderHome();
+}
+function inFolder(q) {
+  if (folder === "archive" || folder === "trash") return q.folder === folder;
+  return (
+    !q.folder &&
+    (folder === "all" ||
+      (folder === "starred" && q.favorite) ||
+      (folder === "tag" && q.tags.includes(tag)))
+  );
+}
+function renderHome() {
+  if (!onHome()) return;
+  state.projects.forEach(identify);
+  $("#folders").replaceChildren();
+  $("#tags").replaceChildren();
+  for (let [id, title, icon] of folders) {
+    const b = button($("#folders"), icon, title, () => choose(id), title);
+    if (folder === id) b.className = "active";
+    const n = state.projects.filter((q) =>
+      id === "all"
+        ? !q.folder
+        : id === "starred"
+          ? !q.folder && q.favorite
+          : q.folder === id,
+    ).length;
+    if (n) textNode(b, "small", n);
+  }
+  if (!state.tags.length)
+    button($("#tags"), null, "Create tag", () => newTag([]), "Create a tag");
+  state.tags.forEach((t, i) => {
+    const row = textNode($("#tags"), "div", "", "tagRow");
+    const b = button(row, null, t, () => choose("tag", t));
+    const dot = textNode(b, "i", "", "tagDot");
+    dot.style.background = palette[i % palette.length];
+    textNode(b, "span", t);
+    if (tag === t) b.className = "active";
+    button(row, "ellipsis", "Manage " + t, () => tagOptions(t));
+  });
+  $("#start").hidden = folder !== "all";
+  $("#listTitle h1").textContent =
+    tag || folders.find((x) => x[0] === folder)?.[1] || "Projects";
+  renderRows();
+}
+function ago(time) {
+  if (!time) return "Earlier";
+  const seconds = Math.max(0, (Date.now() - time) / 1000);
+  if (seconds < 60) return "Just now";
+  if (seconds < 3600) return Math.floor(seconds / 60) + " min ago";
+  if (seconds < 86400) return Math.floor(seconds / 3600) + " hr ago";
+  return new Date(time).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+function check(parent, label, checked, fn) {
+  const c = el("input");
+  c.type = "checkbox";
+  c.checked = checked;
+  c.setAttribute("aria-label", label);
+  c.onchange = () => {
+    fn(c.checked);
+    renderRows();
+  };
+  parent.append(c);
+  return c;
+}
+function renderRows() {
+  const root = $("#projectRows"),
+    query = $("#query input").value.toLowerCase().trim();
+  const list = state.projects.filter(
+    (q) =>
+      inFolder(q) &&
+      [q.name, ...q.tags].join(" ").toLowerCase().includes(query),
+  );
+  const order = $("#order").value;
+  list.sort((a, b) =>
+    order === "name"
+      ? a.name.localeCompare(b.name, undefined, { numeric: true })
+      : ((b.modified || 0) - (a.modified || 0)) * (order === "oldest" ? -1 : 1),
+  );
+  root.replaceChildren();
+  $("#count").textContent = list.length;
+  const group = list.filter((q) => selected.has(q.uid));
+  const bulk = $("#bulk");
+  bulk.replaceChildren();
+  bulk.hidden = !group.length;
+  if (group.length) {
+    textNode(bulk, "strong", group.length + " selected");
+    if (folder !== "trash")
+      button(bulk, "tags", "Tag selected", () => editTags(group), "Tags");
+    if (folder === "all" || folder === "starred" || folder === "tag")
+      button(
+        bulk,
+        "archive",
+        "Archive selected",
+        () => moveProjects(group, "archive"),
+        "Archive",
+      );
+    else
+      button(
+        bulk,
+        "rotate-ccw",
+        "Restore selected",
+        () => moveProjects(group, ""),
+        "Restore",
+      );
+    if (folder !== "trash")
+      button(bulk, "trash-2", "Trash selected", () =>
+        moveProjects(group, "trash"),
+      );
+    button(bulk, "x", "Clear selection", () => {
+      selected.clear();
+      renderRows();
+    });
+  }
+  if (!list.length) {
+    const d = textNode(root, "div", "", "emptyProjects");
+    textNode(
+      d,
+      "h3",
+      query
+        ? "No matching projects"
+        : folder === "trash"
+          ? "Trash is empty"
+          : folder === "starred"
+            ? "No starred projects"
+            : folder === "archive"
+              ? "No archived projects"
+              : tag
+                ? "No projects tagged " + tag
+                : "No projects yet",
+    );
+    if (query)
+      button(
+        d,
+        null,
+        "Clear search",
+        () => {
+          $("#query input").value = "";
+          renderRows();
+        },
+        "Clear search",
+      );
+    else if (folder === "tag")
+      button(d, "plus", "Add projects", () => assignTag(tag), "Add projects");
+    else if (folder !== "all")
+      button(
+        d,
+        null,
+        "Show all projects",
+        () => choose("all"),
+        "Show all projects",
+      );
+    else button(d, "plus", "New project", templates, "New project");
+  } else {
+    const head = textNode(root, "div", "", "projectRow headings");
+    const master = check(
+      head,
+      "Select all visible projects",
+      group.length === list.length,
+      (v) => {
+        for (const q of list) v ? selected.add(q.uid) : selected.delete(q.uid);
+      },
+    );
+    master.indeterminate = group.length > 0 && group.length < list.length;
+    for (let label of ["Project", "Tags", "Last modified", ""])
+      textNode(head, "span", label);
+  }
+  for (const q of list) {
+    const d = textNode(
+      root,
+      "div",
+      "",
+      "projectRow" + (selected.has(q.uid) ? " marked" : ""),
+    );
+    check(d, "Select " + q.name, selected.has(q.uid), (v) =>
+      v ? selected.add(q.uid) : selected.delete(q.uid),
+    );
+    const name = button(d, "file-text", q.name, () =>
+      q.folder === "trash" ? manageProject(q) : enterProject(q),
+    );
+    name.className = "projectName";
+    textNode(name, "span", q.name);
+    const tags = textNode(d, "div", "", "chipList");
+    for (const t of q.tags.slice(0, 2)) {
+      const chip = button(tags, null, t, () => choose("tag", t), t);
+      chip.style.setProperty(
+        "--chip",
+        palette[state.tags.indexOf(t) % palette.length],
+      );
+    }
+    if (q.tags.length > 2) textNode(tags, "small", "+" + (q.tags.length - 2));
+    if (!q.tags.length) textNode(tags, "small", "—");
+    const date = textNode(d, "span", ago(q.modified), "modified");
+    if (q.modified) date.title = new Date(q.modified).toLocaleString();
+    const tools = textNode(d, "div", "", "projectTools");
+    if (q.folder === "trash")
+      button(tools, "rotate-ccw", "Restore", () => moveProjects([q], ""));
+    else
+      button(tools, "star", q.favorite ? "Unstar" : "Star", () => {
+        q.favorite = !q.favorite;
+        workspaceSave();
+      }).className = q.favorite ? "gold" : "";
+    button(tools, "ellipsis", "Options for " + q.name, () => manageProject(q));
+  }
+  icons();
+}
+function moveProjects(group, to) {
+  for (let q of group) q.folder = to;
+  selected.clear();
+  dlg.close();
+  if (!onHome()) goHome();
+  workspaceSave();
+  toast(
+    to === "trash"
+      ? "Moved to Trash"
+      : to
+        ? "Archived"
+        : "Restored to All projects",
+  );
+}
+function newTag(group) {
+  ask("New tag", "", (n) => {
+    if (!state.tags.includes(n)) state.tags.push(n);
+    for (let q of group) if (!q.tags.includes(n)) q.tags.push(n);
+    dlg.close();
+    workspaceSave();
+    if (!group.length) choose("tag", n);
+  });
+}
+function tagOptions(t) {
+  show(t);
+  action("Add projects", () => assignTag(t), "plus");
+  action(
+    "Rename tag",
+    () =>
+      ask("Rename tag", t, (n) => {
+        if (n !== t && state.tags.includes(n))
+          return note("That tag already exists.");
+        state.tags = state.tags.map((s) => (s === t ? n : s));
+        for (const q of state.projects)
+          q.tags = q.tags.map((s) => (s === t ? n : s));
+        if (tag === t) tag = n;
+        dlg.close();
+        workspaceSave();
+      }),
+    "pencil",
+  );
+  action(
+    "Remove tag",
+    () =>
+      remove("Remove tag?", () => {
+        state.tags = state.tags.filter((s) => s !== t);
+        for (let q of state.projects) q.tags = q.tags.filter((s) => s !== t);
+        if (tag === t) choose("all");
+        workspaceSave();
+      }),
+    "trash-2",
+  );
+}
+function assignTag(t) {
+  show("Projects tagged " + t);
+  for (const q of state.projects.filter((q) => !q.folder))
+    action(
+      q.name,
+      () => {
+        q.tags = q.tags.includes(t)
+          ? q.tags.filter((x) => x !== t)
+          : [...q.tags, t];
+        workspaceSave();
+        assignTag(t);
+      },
+      q.tags.includes(t) ? "circle-check" : "circle",
+    );
+  primary("Done", () => dlg.close());
+}
+function editTags(group) {
+  show("Project tags");
+  for (const t of state.tags) {
+    const all = group.every((q) => q.tags.includes(t));
+    action(
+      t,
+      () => {
+        for (const q of group)
+          q.tags = all
+            ? q.tags.filter((x) => x !== t)
+            : [...new Set([...q.tags, t])];
+        workspaceSave();
+        editTags(group);
+      },
+      all ? "circle-check" : "circle",
+    );
+  }
+  action("New tag", () => newTag(group), "plus");
+  primary("Done", () => dlg.close());
+}
+function manageProject(q, inEditor = false) {
+  show(q.name);
+  if (inEditor) action("All projects", goHome, "house");
+  if (q.folder === "trash") {
+    primary("Restore project", () => moveProjects([q], ""));
+    action("Download source ZIP", () => exportZip(q), "download");
+    if (state.projects.length > 1)
+      action(
+        "Delete from this browser",
+        () =>
+          remove("Delete local project?", () => {
+            if (q.cloud) (state.ignored ??= []).push(q.cloud.id);
+            state.projects.splice(state.projects.indexOf(q), 1);
+            if (p === q) p = state.projects[0];
+            state.current = state.projects.indexOf(p);
+            workspaceSave();
+          }),
+        "trash-2",
+      );
+    note(
+      "Trash is local to this browser. Copies in your private GitHub repository are kept.",
+    );
+    return;
+  }
+  if (!inEditor) action("Open project", () => enterProject(q), "folder-open");
+  action(
+    "Rename",
+    () =>
+      ask("Rename project", q.name, (n) => {
+        q.name = n;
+        q.modified = Date.now();
+        if (p === q) {
+          $("#name").textContent = n;
+          if (inEditor) document.title = n + " • Folio";
+        }
+        dlg.close();
+        save(true);
+        renderHome();
+      }),
+    "pencil",
+  );
+  action(
+    "Duplicate",
+    () =>
+      ask("Duplicate project", q.name + " copy", (n) =>
+        create({ ...structuredClone(q), name: n, versions: [] }),
+      ),
+    "copy",
+  );
+  action("Edit tags", () => editTags([q]), "tags");
+  action("Download source ZIP", () => exportZip(q), "download");
+  if (latestPdf.has(q))
+    action(
+      "Download PDF",
+      () => download(q.name + ".pdf", latestPdf.get(q), "application/pdf"),
+      "file-down",
+    );
+  action(
+    q.folder === "archive" ? "Restore to All projects" : "Archive",
+    () => moveProjects([q], q.folder ? "" : "archive"),
+    "archive",
+  );
+  action("Move to Trash", () => moveProjects([q], "trash"), "trash-2");
+}
+function queueExplorer() {
+  clearTimeout(outlineTimer);
+  outlineTimer = setTimeout(renderExplorer, 240);
+}
+function toggleExplorer() {
+  const side = $("#explorer");
+  if (mobile.matches) return files();
+  if ($("main").className === "preview") layout("split");
+  side.hidden = !side.hidden;
+  state.sidebar = !side.hidden;
+  save(false, true);
+  renderExplorer();
+  cm.refresh();
+  draw();
+}
+function renderExplorer() {
+  $('#rail [title="Files and outline"]').classList.toggle(
+    "selected",
+    !$("#explorer").hidden,
+  );
+  if (onHome() || $("#explorer").hidden) return;
+  const tree = $("#tree"),
+    heads = $("#heads");
+  tree.replaceChildren();
+  heads.replaceChildren();
+  for (const [k, v] of Object.entries(p.files)) {
+    const isText = typeof v === "string";
+    const b = button(
+      tree,
+      k === p.entry ? "file-code-2" : isText ? "file-text" : "image",
+      k,
+      () => {
+        if (isText) {
+          openFile(k);
+          if ($("main").className === "preview") layout("source");
+          renderExplorer();
+        } else download(k, v);
+      },
+    );
+    textNode(b, "span", k);
+    if (k === p.file) b.className = "active";
+  }
+  for (const [k, v] of Object.entries(p.files)) {
+    if (typeof v !== "string" || !k.endsWith(".tex")) continue;
+    v.split("\n").forEach((line, i) => {
+      const match = line.match(
+        /^\s*\\((?:sub)*section|chapter|part)\*?(?:\[.*?\])?\{(.+?)\}/,
+      );
+      if (!match) return;
+      const b = button(heads, null, match[2], () => jump(k, i));
+      textNode(b, "span", match[2]);
+      b.style.paddingLeft =
+        12 + (match[1].match(/sub/g) || []).length * 10 + "px";
+    });
+  }
+  if (!heads.children.length)
+    textNode(heads, "small", "Sections will appear here.");
+  icons();
+}
+
 function syncLink(url, text) {
   const a = el("a");
   a.href = url;
@@ -1266,7 +1903,7 @@ function syncPanel() {
   );
   if (sync.connected()) {
     primary("Sync now", () => sync.run(true));
-    if (p.cloud) {
+    if (p.cloud && !onHome()) {
       syncLink(
         "https://github.com/Nothing0g/folio-resumes/tree/main/latex/" +
           p.cloud.id,
@@ -1368,5 +2005,5 @@ $("#saved").onclick = syncPanel;
 icons();
 apply();
 layout("split");
-switchTo(state.current);
+initWorkspace();
 restoreConnection();
