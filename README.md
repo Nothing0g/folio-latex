@@ -20,8 +20,9 @@ This build provides pdfLaTeX and XeLaTeX with a subset of TeX Live. Some fonts a
 
 ## Build
 
-Use Node.js 22.13 or newer with npm, curl and tar. Run `npm ci --ignore-scripts` then `npm run build`. Serve the resulting dist directory over HTTP, for example with `python -m http.server 8000 --directory dist`. Opening index.html directly does not support workers. The build downloads a pinned WasmTeX archive (435 MB) and checks its SHA-256 digest. The deployment workflow publishes only dist. Select GitHub Actions as the Pages source on a fork.
+Use Node.js 22.13 or newer with npm, curl and tar. Run `npm ci --ignore-scripts` then `npm run build`. Serve the resulting dist directory over HTTP, for example with `python -m http.server 8000 --directory dist`. Opening index.html directly does not support workers. The build downloads a pinned WasmTeX archive (435 MB) and checks its SHA-256 digest. The gh-pages branch contains the prebuilt site. To update it, publish the contents of dist with an empty .nojekyll file to that branch. Select gh-pages and / (root) as the Pages source on a fork.
 
 ## Components and source
 
 Folio uses [WasmTeX 0.1.1](https://github.com/bofeizhu/wasmtex), [compiler assets and license inventory](https://github.com/bofeizhu/wasmtex/releases/tag/assets-v0.1.1), [TeX Live](https://www.tug.org/texlive/), CodeMirror, PDF.js, fflate, Lucide, Inter and JetBrains Mono. The build copies respective licenses into vendor and tex/licenses.json. See packages.cjs for the extra package selection. All third-party materials retain their respective licenses.
+
