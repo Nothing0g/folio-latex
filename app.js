@@ -1,3 +1,4 @@
+import { githubSync } from "./sync.js";
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";
 pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.mjs";
@@ -121,7 +122,10 @@ state ??= {
   snippets: [],
 };
 let p = state.projects[state.current];
-function save(now = false) {
+const latestPdf = new WeakMap();
+let sync;
+function save(now = false, localOnly = false) {
+  if (!localOnly) sync?.schedule();
   clearTimeout(saveTimer);
   let s = $("#saved span");
   s.textContent = "Saving…";
@@ -166,6 +170,7 @@ function report(t, c = "") {
   status.className = c;
 }
 function changed() {
+  latestPdf.delete(p);
   revision++;
   save();
   $("#download").disabled = true;
@@ -206,6 +211,8 @@ async function compile() {
     pdf = doc;
     bytes = r.pdf;
     built = rev;
+    latestPdf.set(p, bytes);
+    sync?.schedule();
     $("#download").disabled = false;
     $("#loading").hidden = true;
     const words = (await doc.getPage(1).then((page) => page.getTextContent()))
@@ -453,6 +460,7 @@ function switchTo(index) {
   compile();
 }
 function create(q) {
+  delete q.cloud;
   state.projects.push(q);
   switchTo(state.projects.length - 1);
 }
@@ -548,6 +556,7 @@ function projects() {
     if (state.projects.length > 1)
       button(d, "trash-2", "Delete", () =>
         remove("Delete " + q.name + "?", () => {
+          if (q.cloud) (state.ignored ??= []).push(q.cloud.id);
           state.projects.splice(i, 1);
           switchTo(Math.max(0, state.projects.indexOf(p)));
         }),
@@ -557,7 +566,7 @@ function projects() {
   action("Import .tex or ZIP project", () => upload(true), "upload");
   action("Export current project as ZIP", exportZip, "archive");
   note(
-    "Projects live in this browser. Export a ZIP before switching devices or clearing site data.",
+    "Connect private GitHub sync to use projects on another device. Deleting a project here removes only this browser’s copy.",
   );
 }
 function exportZip() {
@@ -926,6 +935,7 @@ function review() {
 }
 function settings() {
   show("Settings");
+  action("Private GitHub sync", syncPanel, "cloud");
   note("Compiler");
   for (let [engine, title] of [
     ["pdftex", "pdfLaTeX"],
@@ -1014,6 +1024,7 @@ for (let [icon, title, fn] of [
   ["braces", "Snippets", snippets],
   ["history", "Version history", historyPanel],
   ["scan-text", "Resume review", review],
+  ["cloud", "Private GitHub sync", syncPanel],
   ["", "", ""],
   [
     "moon",
@@ -1061,6 +1072,150 @@ window.addEventListener(
   },
   true,
 );
+const cloudButton = $('#rail [title="Private GitHub sync"]');
+let syncMessage = "Local only",
+  syncKind = "local";
+function syncStatus(message, kind) {
+  syncMessage = message;
+  syncKind = kind;
+  cloudButton.dataset.kind = kind;
+  cloudButton.title = "GitHub · " + message;
+  const current = $("#connection");
+  if (current) current.textContent = message;
+}
+function isDemo(q) {
+  return (
+    q.name === "My Resume" &&
+    q.engine === "pdftex" &&
+    !q.versions.length &&
+    Object.keys(q.files).length === 1 &&
+    q.files["main.tex"] === demo
+  );
+}
+sync = githubSync({
+  projects: () => state.projects,
+  status: syncStatus,
+  isDemo,
+  ignored: (id) => state.ignored?.includes(id),
+  pdf: (q) => latestPdf.get(q),
+  persist: () => save(true, true),
+  add(q) {
+    if (state.projects.length === 1 && isDemo(p) && !p.cloud) {
+      state.projects[0] = q;
+      switchTo(0);
+    } else {
+      state.projects.push(q);
+      save(true, true);
+      toast("Downloaded " + q.name);
+    }
+  },
+  replace(q, remote) {
+    latestPdf.delete(q);
+    const open = q.file;
+    Object.assign(q, remote, { versions: q.versions });
+    if (typeof q.files[open] === "string") q.file = open;
+    if (p === q) switchTo(state.current);
+    save(true, true);
+    toast("Updated " + q.name + " from GitHub");
+  },
+  conflict(q) {
+    q.name += " (local conflict copy)";
+    if (q === p) $("#name").textContent = q.name;
+    toast("Both devices edited this project. Kept both copies.");
+  },
+});
+function syncLink(url, text) {
+  const a = el("a");
+  a.href = url;
+  a.textContent = text;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  box.append(a);
+}
+function syncPanel() {
+  show("Private GitHub sync");
+  const msg = el("strong");
+  msg.id = "connection";
+  msg.textContent = syncMessage;
+  box.append(msg);
+  syncLink(
+    "https://github.com/Nothing0g/folio-resumes",
+    "Nothing0g / folio-resumes ↗",
+  );
+  note(
+    "Source files go to latex/ and successful PDFs to pdf/. All your edited projects sync while connected. The original sample stays local. Named snapshots and snippets stay in this browser.",
+  );
+  if (sync.connected()) {
+    primary("Sync now", () => sync.run(true));
+    if (p.cloud) {
+      syncLink(
+        "https://github.com/Nothing0g/folio-resumes/tree/main/latex/" +
+          p.cloud.id,
+        "Open current project ↗",
+      );
+      note(
+        p.cloud.pdf === p.cloud.content && revision === built
+          ? "PDF matches the last synced source."
+          : "Compile to refresh the PDF. The last successful copy stays on GitHub.",
+      );
+    }
+    if (state.ignored?.length)
+      action(
+        "Restore locally removed projects",
+        () => {
+          state.ignored = [];
+          save(true);
+          sync.run(true);
+          syncPanel();
+        },
+        "rotate-ccw",
+      );
+    action(
+      "Disconnect this tab",
+      () => {
+        sync.disconnect();
+        syncPanel();
+      },
+      "log-out",
+    );
+  } else {
+    syncLink(
+      "https://github.com/settings/personal-access-tokens/new?name=Folio%20sync&contents=write",
+      "Create a fine-grained token ↗",
+    );
+    note(
+      "Choose Only select repositories → folio-resumes. Set Contents to Read and write. Paste the token here only. It stays in memory until you disconnect or reload.",
+    );
+    const field = el("input");
+    field.type = "password";
+    field.autocomplete = "off";
+    field.placeholder = "github_pat_…";
+    field.setAttribute("aria-label", "Private repository token");
+    box.append(field);
+    const b = action("Connect and sync all projects", async () => {
+      const token = field.value.trim();
+      field.value = "";
+      b.disabled = true;
+      try {
+        await sync.connect(token);
+        if (dlg.open && msg.isConnected) syncPanel();
+      } catch (e) {
+        syncStatus(e.message, "error");
+      } finally {
+        b.disabled = false;
+      }
+    });
+    b.className = "primary";
+  }
+  note(
+    "Sync checks for updates every 45 seconds and when you return. Use one tab per device. Wait for Synced before closing the tab.",
+  );
+}
+dlg.addEventListener("close", () => {
+  const f = box.querySelector("input[type=password]");
+  if (f) f.value = "";
+});
+$("#saved").onclick = syncPanel;
 icons();
 apply();
 layout("split");

@@ -11,6 +11,55 @@
 * {
   box-sizing: border-box;
 }
+#saved {
+  cursor: pointer;
+}
+#rail {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+#rail button {
+  flex-shrink: 0;
+}
+#rail [data-kind] {
+  position: relative;
+}
+#rail [data-kind]::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 8px;
+  height: 8px;
+  background: #abaeba;
+  border-radius: 50%;
+}
+#rail [data-kind="ok"]::after {
+  background: #19b779;
+}
+#rail [data-kind="error"]::after {
+  background: #e54558;
+}
+#rail [data-kind="pending"]::after {
+  background: #e5a13d;
+  animation: pulse 1s infinite alternate;
+}
+#body a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 550;
+  padding: 6px 0;
+}
+#body a:hover {
+  text-decoration: underline;
+}
+#connection {
+  font-size: 13px;
+  padding: 10px;
+  background: var(--soft);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
 :root {
   --bg: white;
   --ink: #1c1e29;
