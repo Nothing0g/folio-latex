@@ -4,6 +4,12 @@
 
 Folio is a personal résumé editor. Start with the fictional sample, open the project menu to import a .tex file or ZIP, or create a cover letter. The first load downloads roughly 95 MB of compiler data. Use a current desktop browser for the best experience.
 
+## Project homepage
+
+Folio opens on All projects. Press / to search names and tags, select rows for bulk changes, or start from a template. Use Import to bring in one or more Overleaf source ZIPs. Each ZIP becomes a separate project. The app has no direct access to Overleaf accounts. Open a project to compile its PDF. Use the house icon or Folio wordmark to return.
+
+Tags, stars, archive and trash are local to your browser. Older projects without modification timestamps show Earlier. Moving a project to Trash does not delete its GitHub files. Use the Files and outline button to toggle the editor sidebar.
+
 ## Working on applications
 
 - Press Ctrl + Enter to compile, or leave automatic compilation on. Download PDF saves the last successful result when the source is current.
