@@ -10,6 +10,7 @@ for (let dir of [vendor + "src", tex, ".build"])
 for (let f of [
   "app.js",
   "engine.js",
+  "sync.js",
   "index.html",
   "style.css",
   "resume.tex",

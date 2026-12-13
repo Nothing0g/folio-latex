@@ -14,13 +14,19 @@ Folio is a personal résumé editor. Start with the fictional sample, open the p
 
 ## Storage and limits
 
-Compilation happens in a web worker. The app stores projects, snapshots and snippets in this browser's IndexedDB. There is no account, collaboration or cloud backup. Use one tab at a time. Export project ZIPs regularly, especially before clearing browser data or moving devices. ZIPs contain source files only. Never commit private résumé data to this public repository.
+Compilation happens in a web worker. The app stores projects, snapshots and snippets in this browser's IndexedDB. Optional GitHub sync uses a separate private repository named Nothing0g/folio-resumes. Click the cloud icon and use a fine-grained GitHub token scoped to only that repository with Contents read/write. Never embed a token in source or send it in chat. Reconnect after reload on each device. Forks need to set their own private destination in sync.js and app.js. Use one tab at a time. Export project ZIPs regularly, especially before clearing browser data or moving devices. ZIPs contain source files only. Never commit private résumé data to this public repository.
 
 This build provides pdfLaTeX and XeLaTeX with a subset of TeX Live. Some fonts and packages are unavailable. Import missing dependencies with your project or switch templates. Use trusted inputs. Imports are limited to 30 MB and compilation runs have a 45-second timeout.
 
 ## Build
 
 Use Node.js 22.13 or newer with npm, curl and tar. Run `npm ci --ignore-scripts` then `npm run build`. Serve the resulting dist directory over HTTP, for example with `python -m http.server 8000 --directory dist`. Opening index.html directly does not support workers. The build downloads a pinned WasmTeX archive (435 MB) and checks its SHA-256 digest. The gh-pages branch contains the prebuilt site. To update it, publish the contents of dist with an empty .nojekyll file to that branch. Select gh-pages and / (root) as the Pages source on a fork.
+
+## Private GitHub sync
+
+Projects are stored as readable files under latex/<project-id>/ with a .folio.json manifest and the last successful PDF under pdf/<project-id>. Only the latest files sync. The history of pushes is retained by GitHub. Removing a project locally does not erase that history. Local snapshots, snippets and preferences stay on each device. The untouched starter is skipped.
+
+Updates are queued after edits and checked on focus and every 45 seconds while visible and connected. If edits diverge, Folio keeps the remote and a local conflict copy. Download ZIP backups before discarding a copy. Leave your tab open until sync completes. Local edits made while disconnected will be checked on the next connection.
 
 ## Components and source
 
