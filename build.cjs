@@ -9,6 +9,7 @@ for (let dir of [vendor + "src", tex, ".build"])
   fs.mkdirSync(dir, { recursive: true });
 for (let f of [
   "app.js",
+  "tailor.js",
   "engine.js",
   "sync.js",
   "index.html",

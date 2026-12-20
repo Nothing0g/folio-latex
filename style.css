@@ -1416,3 +1416,11 @@ h2 {
     gap: 1px;
   }
 }
+
+#start .sectionHead { flex-wrap: wrap; }
+#tailorTop { margin-left:auto; color:var(--accent); background:var(--tint); font-size:13px; }
+#start #importTop { margin-left:0; }
+.matchSummary { background:var(--tint); border-radius:10px; padding:12px; font-size:13px; line-height:1.65; }
+.matchSummary b { color:var(--accent); }
+#body .matchSummary + label { font-size:13px; display:flex; align-items:center; gap:6px; }
+#body .matchSummary + label input { width:auto; accent-color:var(--accent); }

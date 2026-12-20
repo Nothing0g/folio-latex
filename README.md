@@ -38,3 +38,13 @@ Updates are queued after edits and checked on focus and every 45 seconds while v
 
 Folio uses [WasmTeX 0.1.1](https://github.com/bofeizhu/wasmtex), [compiler assets and license inventory](https://github.com/bofeizhu/wasmtex/releases/tag/assets-v0.1.1), [TeX Live](https://www.tug.org/texlive/), CodeMirror, PDF.js, fflate, Lucide, Inter and JetBrains Mono. The build copies respective licenses into vendor and tex/licenses.json. See packages.cjs for the extra package selection. All third-party materials retain their respective licenses.
 
+
+## Tailor resume
+
+Open **Tailor resume** from the project home, the editor sparkles button or Resume review. Load your own trusted Folio profile JSON once per browser. Paste the job description, check the suggested track and projects, then create a separate editable resume. The title is optional. If no track matches, choose one manually.
+
+Matching uses local weighted phrases, skills and project text. Only profile material enters the LaTeX. Folio compiles candidates with pdfTeX, shortening complete bullet lists or dropping the third project when needed. It requires a single PDF page with no reported overfull boxes or missing glyphs. This check applies to tailored drafts, not normal documents. Read the PDF before sending.
+
+The profile is stored in local storage for the site path. Forget removes it from the current browser. The JD stays in tab memory. Generated documents include your contact information and follow normal project sync settings. Do not upload your profile to this public repository.
+
+The private JSON format uses format "folio-resume-1", name, tracks and projects. Each track has name, terms (phrases), order (project IDs), head and shortHead (LaTeX through experience, with and without grades), caseStudy (boolean), and tail (skills through end of document). Each project has id, name, skills (array), tags (text), text (matching evidence) and source and case (LaTeX project variants with one item per line). Treat these files as executable LaTeX sources. Import only your own trusted files.

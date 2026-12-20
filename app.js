@@ -1,3 +1,4 @@
+import { parseProfile, rank, candidates, fits } from "./tailor.js";
 import { githubSync } from "./sync.js";
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";
@@ -208,6 +209,12 @@ async function compile() {
     if (rev !== revision) {
       doc.destroy();
       return;
+    }
+    if ((p.onePage || String(p.files[p.entry]).startsWith("% Folio: one-page resume")) && !fits(doc.numPages,log)) {
+      await doc.destroy();
+      $("#download").disabled = true;
+      latestPdf.delete(p);
+      throw Error("Tailored resumes must fit one page without overflow. Shorten the source before downloading.");
     }
     pdf?.destroy();
     pdf = doc;
@@ -624,6 +631,7 @@ function templates(preselect) {
     );
   }
   show("New project");
+  action("Tailor resume", tailor, "sparkles");
   for (let [name, src] of items)
     action(
       name,
@@ -916,6 +924,126 @@ function snippets() {
       );
   }
 }
+const profileKey = key + ":resume-profile";
+function tailor() {
+  show("Tailor resume");
+  let profile;
+  try {
+    const stored = localStorage.getItem(profileKey);
+    if (stored) profile = parseProfile(stored);
+  } catch {}
+  const picker = el("input");
+  picker.type = "file";
+  picker.accept = ".json";
+  picker.hidden = true;
+  box.append(picker);
+  const controls = row();
+  action(profile ? profile.name + " · Replace profile" : "Load Folio profile", () => picker.click(), "file-up", controls);
+  const message = el("small");
+  message.setAttribute("role", "status");
+  box.append(message);
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 1500000) throw Error("Profile exceeds 1.5 MB.");
+      const raw = await file.text();
+      parseProfile(raw);
+      localStorage.setItem(profileKey, raw);
+      tailor();
+    } catch {
+      message.textContent = "Could not save that file. Choose your Folio_Profile.json and allow site storage.";
+    }
+  };
+  if (!profile) {
+    note("Select your trusted Folio_Profile.json once on this browser. It contains LaTeX and private contact details. The profile stays in this browser and is excluded from GitHub sync.");
+    return;
+  }
+  action("Forget", () => {
+    localStorage.removeItem(profileKey);
+    tailor();
+  }, "", controls);
+  const field = el("textarea");
+  field.placeholder = "Paste a job description, starting with the role title…";
+  field.setAttribute("aria-label","Job description");
+  field.value = jobText;
+  field.maxLength = 25000;
+  const track = el("select");
+  track.setAttribute("aria-label","Career track");
+  track.add(new Option("Match automatically","-1"));
+  profile.tracks.forEach((t,i)=>track.add(new Option(t.name,i)));
+  const grades = el("input"), label = el("label");
+  grades.type = "checkbox";
+  label.append(grades," Include CGPA and school marks");
+  const summary = el("div");
+  summary.className = "matchSummary";
+  const name = el("input");
+  name.placeholder = "Project name (optional)";
+  name.setAttribute("aria-label","Project name");
+  box.append(field,track,summary,label,name);
+  const go = action("Create one-page resume", buildDraft, "sparkles");
+  go.className="primary";
+  box.append(message);
+  note("Creates a separate project. Your JD stays in this tab. The new resume follows your existing project sync settings.");
+  function refresh() {
+    jobText=field.value;
+    const result = rank(profile,jobText,+track.value);
+    const short = jobText.trim().split(/\s+/).length < 10;
+    summary.replaceChildren();
+    go.disabled = !result || !jobText.trim();
+    if (!result || !jobText.trim()) {
+      summary.textContent = jobText.trim() ? "Choose a career track to guide the match." : "Paste a role to see your strongest projects.";
+      return;
+    }
+    const title=el("b");
+    title.textContent=result.track.name;
+    summary.append(title);
+    for (const {p,hits} of result.ranked.slice(0,3)) {
+      const line=el("div");
+      line.textContent=p.name;
+      line.title=hits.length ? "Matches: "+hits.join(", ") : "Track default";
+      summary.append(line);
+    }
+    message.textContent=short ? "Title-only match. Add the responsibilities for more specific results." : "";
+  }
+  field.oninput=track.onchange=refresh;
+  refresh();
+  field.focus();
+  async function buildDraft() {
+    const {track:t,ranked}=rank(profile,field.value,+track.value);
+    const active=()=>dlg.open && box.contains(go);
+    const inputs=box.querySelectorAll("button,textarea,select,input");
+    inputs.forEach(x=>x.disabled=true);
+    try {
+      let attempt=0;
+      for (const draft of candidates(t,ranked.slice(0,3),grades.checked)) {
+        if (!active()) return;
+        message.textContent=attempt++ ? "Fitting complete bullets to one page…" : "Checking the PDF in Folio…";
+        const r=await typeset({"main.tex":draft.source},"main.tex","pdftex");
+        if (!r.ok || !r.pdf) throw Error("The profile could not compile. Check the template or reload Folio.");
+        const doc=await pdfjs.getDocument({data:r.pdf.slice(),isEvalSupported:false}).promise;
+        const ok=fits(doc.numPages,String(r.log));
+        await doc.destroy();
+        if (!ok) continue;
+        if (!active()) return;
+        const base=name.value.trim().slice(0,100) || t.name+" resume";
+        let title=base, n=2;
+        while (state.projects.some(x=>x.name===title)) title=base+" ("+(n++)+")";
+        const source="% Folio: one-page resume\n"+draft.source;
+        create({...project(title,{"main.tex":source}), onePage:true});
+        toast("One page verified · "+draft.count+" projects");
+        return;
+      }
+      throw Error("No safe one-page fit. Try omitting marks or changing the track. Nothing was saved.");
+    } catch(e) {
+      if (active()) message.textContent=e.message;
+    } finally {
+      inputs.forEach(x=>x.disabled=false);
+    }
+  }
+}
+
+
 function review() {
   show("Resume review");
   if (!pdf || built !== revision) {
@@ -940,6 +1068,7 @@ function review() {
   box.append(field);
   field.oninput = () => (jobText = field.value);
   const results = el("div");
+  action("Tailor resume from this description",tailor,"sparkles");
   primary("Compare keywords", () => {
     const tokens = (s) =>
       s
@@ -1084,6 +1213,7 @@ for (let [icon, title, fn] of [
   ["layout-template", "Templates", templates],
   ["braces", "Snippets", snippets],
   ["history", "Version history", historyPanel],
+  ["sparkles", "Tailor resume", tailor],
   ["scan-text", "Resume review", review],
   ["cloud", "Private GitHub sync", syncPanel],
   ["", "", ""],
@@ -1293,6 +1423,7 @@ function initWorkspace() {
     state.sort = e.target.value;
     workspaceSave();
   };
+  $("#tailorTop").onclick = tailor;
   $("#newProject").onclick = $("#mobileNew").onclick = templates;
   $("#importProject").onclick = $("#importTop").onclick = () => upload(true);
   $("#homeSettings").onclick = settings;
