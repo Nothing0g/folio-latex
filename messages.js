@@ -65,6 +65,7 @@ export function contacts(text) {
 export function checkContact(list, r) {
   const norm = s => clean(s).toLowerCase();
   const prior = list.filter(x => x.id !== r.id && (
+    (r.linkedin && r.linkedin===x.linkedin) ||
     (r.email && norm(r.email) === norm(x.email)) ||
     (norm(r.person) && norm(r.company) && norm(x.person) === norm(r.person) && norm(x.company) === norm(r.company))
   ));

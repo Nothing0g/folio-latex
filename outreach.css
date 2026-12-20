@@ -86,3 +86,37 @@ dialog:has(.reach) h2 { letter-spacing:-.6px; font-size:22px; }
   #start .sectionHead { gap:5px; }
   #start .sectionHead button { padding:0 6px; font-size:12px; gap:4px; }
 }
+/* Public contact finder */
+.reach .f-form { display:grid; grid-template-columns:2.5fr 1.25fr 1fr auto; align-items:end; gap:10px; }
+.reach .f-form label { display:block; }
+.reach .f-form label span { font-weight:400; color:var(--sub); }
+.reach .f-form input { display:block; margin-top:6px; }
+#body .reach .f-form button { min-height:36px; }
+.reach :is(.f-head,.f-summary,.f-sub,.f-tabs,.f-more,.f-end) { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.reach :is(.f-head,.f-sub,.f-summary) { justify-content:space-between; }
+.reach .f-sub { margin:12px 0 4px; }
+.reach .f-sub small { max-width:72%; }
+.reach .f-status:not(:empty) { padding:15px 0; color:var(--accent); }
+.reach .f-summary { border-top:1px solid var(--line); padding:16px 0 8px; margin-top:16px; }
+.reach .f-summary strong { font-size:15px; display:block; margin-bottom:5px; }
+.reach .f-tabs { margin:14px 0; gap:4px; }
+#body .reach .f-tabs [aria-pressed=true] { background:var(--tint); color:var(--accent); box-shadow:none; }
+.reach .f-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px; }
+.reach .f-card { border:1px solid var(--edge); border-radius:14px; display:flex; flex-direction:column; gap:8px; padding:14px; line-height:1.5; }
+.reach .f-head,.reach .f-more,.reach .f-origin { font-size:12px; }
+.reach .f-card strong { font-size:14px; }
+.reach .f-kind { font-size:11px; font-weight:620; color:var(--accent); background:var(--tint); padding:4px 8px; border-radius:6px; }
+.reach .f-peer { color:var(--value); background:color-mix(in srgb,var(--value) 9%,var(--bg)); }
+.reach .f-lead { color:var(--ink); background:var(--soft); }
+.reach .f-mail { font-size:12px; color:var(--sub); margin-top:auto; }
+.reach .f-end { margin-top:auto; gap:4px; }
+.reach .f-more:not(:empty) { padding-top:12px; gap:12px; }
+@media(max-width:850px) {
+  .reach .f-cards,.reach .f-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .reach .f-sub small { max-width:100%; }
+}
+@media(max-width:580px) {
+  .reach .f-cards { grid-template-columns:minmax(0,1fr); }
+  .reach .f-form > :is(:first-child,button) { grid-column:1/-1; }
+  #body .reach .r-bar .r-switch button { padding:6px 7px; font-size:12px; }
+}

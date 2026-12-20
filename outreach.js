@@ -1,5 +1,6 @@
 import {parseProfile} from "./tailor.js?v=2";
-import {kinds, channels, states, day, nextDue, due, emailOK, checkContact, evidence, message, mailFile, clean, contacts} from "./messages.js?v=1";
+import {kinds, channels, states, day, nextDue, due, emailOK, checkContact, evidence, message, mailFile, clean, contacts} from "./messages.js?v=2";
+import {peoplePanel,sourceLink} from "./people.js?v=1";
 
 const by = (el,s)=>el.querySelector(s);
 const make = (tag,text,cls="")=>{
@@ -52,7 +53,7 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
   try{profile=parseProfile(localStorage.getItem(profileKey));}catch{}
   show("Outreach");
   const root=make("div","","reach");
-  root.innerHTML='<div class="r-bar"><div class="r-switch"><button data-compose>Compose</button><button data-list>Tracker</button></div><small><i data-lucide="lock-keyhole"></i> This browser only</small></div><div class="r-page"></div><div class="r-notice" role="status" aria-live="polite"></div>';
+  root.innerHTML='<div class="r-bar"><div class="r-switch"><button data-compose>Compose</button><button data-people>Find people</button><button data-list>Tracker</button></div><small><i data-lucide="lock-keyhole"></i> Saved in this browser</small></div><div class="r-page"></div><div class="r-notice" role="status" aria-live="polite"></div>';
   box.append(root);
   const $=s=>by(root,s), page=$(".r-page");
   const note=(s="",error=false)=>{
@@ -61,6 +62,7 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
   function refreshTab(list){
     page.replaceChildren(); note();
     $("[data-compose]").setAttribute("aria-pressed",!list);
+    $("[data-people]").setAttribute("aria-pressed","false");
     $("[data-list]").setAttribute("aria-pressed",list);
     $("[data-list]").textContent="Tracker · "+records(key).length;
     box.scrollTop=0;
@@ -82,6 +84,19 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
   const init=()=>newRecord({...target,uid:current});
   $("[data-compose]").onclick=()=>compose(active||init());
   $("[data-list]").onclick=()=>tracker();
+  const searchState={};
+  $("[data-people]").onclick=()=>{
+    refreshTab(false);
+    $("[data-compose]").setAttribute("aria-pressed","false");
+    $("[data-people]").setAttribute("aria-pressed","true");
+    const from=active||init();
+    peoplePanel(page,searchState,from,person=>checkContact(records(key),person),person=>{
+      const same=person.company.toLowerCase()===from.company.toLowerCase() &&
+        person.role.toLowerCase()===from.role.toLowerCase() && (!from.ref || extractID(person.url)===from.ref);
+      const previous=same?{uid:from.uid,proof:from.proof,jd:from.jd,applied:from.applied,ref:from.ref||extractID(person.url)}:{};
+      compose(newRecord({...previous,...person}));
+    });
+  };
   function tracker(filter="all"){
     refreshTab(true);
     page.innerHTML='<div class="r-tools"><input type="search" aria-label="Search outreach" placeholder="Search contacts, companies or roles"><select aria-label="Filter outreach"></select><button data-export>Export CSV</button><button class="primary" data-new>+ New</button></div><div class="r-rows"></div><small>Follow up after 5 weekdays, then 7 more. Two reminders at most. Replies and closed conversations stop reminders. Dates are local.</small>';
@@ -135,10 +150,10 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
     $("[data-export]").disabled=!all.length;
     $("[data-export]").onclick=()=>{
       const cell=s=>'"'+String(s||"").replace(/^\s*[=+@-]/,x=>"'"+x).replaceAll('"','""')+'"';
-      const data=[["Name","Email","Company","Role","Job ID","Purpose","Applied","Status","Last sent","Follow up","Channel","Subject","Message"]];
+      const data=[["Name","Email","Company","Role","Job ID","Purpose","Applied","Status","Last sent","Follow up","Channel","Subject","Message","LinkedIn","Source"]];
       for(const r of all){
         const sent=r.history.at(-1);
-        data.push([r.person,r.email,r.company,r.role,r.ref,kinds[r.kind],r.applied,states[r.status],sent?.date,r.due,channels[r.channel],r.lastSubject,r.lastBody]);
+        data.push([r.person,r.email,r.company,r.role,r.ref,kinds[r.kind],r.applied,states[r.status],sent?.date,r.due,channels[r.channel],r.lastSubject,r.lastBody,r.linkedin,r.contactSource]);
       }
       download("Outreach-"+day()+".csv","\uFEFF"+data.map(a=>a.map(cell).join(",")).join("\r\n"),"text/csv;charset=utf-8");
     };
@@ -223,6 +238,12 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
       '<small data-help></small></div></div>'
     ].join("");
     const left=$(".r-left"), fields=Array.from(left.querySelectorAll("[name]"));
+    if(r.contactSource){
+      const origin=make("div","","f-origin");
+      origin.append(sourceLink(r.contactSource, r.linkedin?"LinkedIn profile ↗":"Public source ↗"),
+        make("small",r.linkedin?"Confirm their current role before writing.":"Check the hiring post and date before using this address."));
+      left.querySelector(".r-pair").after(origin);
+    }
     const field=k=>by(left,'[name="'+k+'"]');
     const jd=$("[data-job] textarea"),subject=$(".r-letter input"),body=$(".r-letter textarea");
     const step=r.history.length;
