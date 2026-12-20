@@ -1424,3 +1424,12 @@ h2 {
 .matchSummary b { color:var(--accent); }
 #body .matchSummary + label { font-size:13px; display:flex; align-items:center; gap:6px; }
 #body .matchSummary + label input { width:auto; accent-color:var(--accent); }
+
+.tailorModes { display:flex; background:var(--soft); padding:3px; border-radius:10px; gap:2px; flex-wrap:wrap; }
+#body .tailorModes button { flex:1 0 auto; padding:0 8px; font-size:13px; justify-content:center; }
+#body .tailorModes [aria-pressed=true] { background:var(--bg); color:var(--accent); box-shadow:0 1px 4px #18124817; }
+#body [hidden] { display:none!important; }
+.jobSources { font-size:12px; line-height:1.6; color:var(--sub); }
+.jobSources summary { cursor:pointer; }
+.jobSources a { display:block; margin-top:6px; }
+#body .matchSummary div:first-of-type { color:var(--sub); margin-bottom:4px; }

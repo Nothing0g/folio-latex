@@ -43,8 +43,14 @@ Folio uses [WasmTeX 0.1.1](https://github.com/bofeizhu/wasmtex), [compiler asset
 
 Open **Tailor resume** from the project home, the editor sparkles button or Resume review. Load your own trusted Folio profile JSON once per browser. Paste the job description, check the suggested track and projects, then create a separate editable resume. The title is optional. If no track matches, choose one manually.
 
-Matching uses local weighted phrases, skills and project text. Only profile material enters the LaTeX. Folio compiles candidates with pdfTeX, shortening complete bullet lists or dropping the third project when needed. It requires a single PDF page with no reported overfull boxes or missing glyphs. This check applies to tailored drafts, not normal documents. Read the PDF before sending.
+Matching uses local weighted phrases, skills and project text. Only profile material enters the LaTeX. Folio compiles candidates with pdfTeX, adjusting spacing or shortening bullet lists while preserving the selected entry counts. It requires a single PDF page with no reported overfull boxes or missing glyphs. This check applies to tailored drafts, not normal documents. Read the PDF before sending.
 
 The profile is stored in local storage for the site path. Forget removes it from the current browser. The JD stays in tab memory. Generated documents include your contact information and follow normal project sync settings. Do not upload your profile to this public repository.
 
 The private JSON format uses format "folio-resume-1", name, tracks and projects. Each track has name, terms (phrases), order (project IDs), head and shortHead (LaTeX through experience, with and without grades), caseStudy (boolean), and tail (skills through end of document). Each project has id, name, skills (array), tags (text), text (matching evidence) and source and case (LaTeX project variants with one item per line). Treat these files as executable LaTeX sources. Import only your own trusted files.
+
+
+### Job links and company research
+Use Paste JD for local-only matching, or start the optional **Folio Web Lookup** desktop helper. Choose Job link for a public HTTPS posting, or Title + company for SearXNG research. The optional lookup sends only the URL or company and title to the loopback helper on port 8768. Search requests go to external search providers. Check the retrieved text and source links in Resume review during this tab session. Snippets and comparable roles are context, not proof of hiring. A blocked or script-only page may require a pasted JD.
+
+Mechanical and plant design roles use three experience entries and two projects. Technology and other tracks use two experiences and three projects. Candidate evidence is ranked locally. The compiler checks each draft before project creation. The helper is a separate Windows installation, not hosted on GitHub Pages.
