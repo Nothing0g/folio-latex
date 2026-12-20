@@ -12,6 +12,7 @@ for (let f of [
   "tailor.js",
   "outreach.js",
   "people.js",
+  "workmail.js",
   "outreach.css",
   "messages.js",
   "engine.js",
