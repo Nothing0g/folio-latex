@@ -83,3 +83,11 @@ Start the updated Windows **Folio Web Lookup** helper. Choose **Hunter setup** i
 * **Verify email** checks an existing address separately. Uncertain, catch-all and invalid results are not marked valid. The verification checks the mailbox only. Check the recipient before sending.
 * Each check starts with a click. Finder verification is included. The helper checks the Free plan before new requests and reuses recent results for up to an hour in memory. The offer and limits are described in [Hunter Free](https://help.hunter.io/en/articles/11060999-what-s-included-in-hunter-s-free-plan) and the [API documentation](https://hunter.io/api-documentation/v2). No credits are needed to use the original public search.
 * Saving a draft also saves its email check in the local tracker. CSV exports include the check. Your resume, message and tracker are excluded from provider requests.
+
+### Local Qwen tailoring
+
+Open Ollama and the Folio Web Lookup shortcut on the PC with the updated helper. In Tailor resume leave the local Qwen option selected. Qwen 3.5 4B chooses distinct projects from up to six profile matches. Qwen 3.5 9B selects skill and bullet priorities, conservative wording alternatives and profile emphasis. The browser only accepts bounded integer choices and builds LaTeX from the loaded profile. The preview before generation shows the preliminary standard ranking. Review the finished PDF for context and check the original profile for accuracy.
+
+The helper sends a job excerpt and selected evidence to the local Ollama API on port 11434. It does not send these model requests to external providers. Public job lookup remains separate. Existing project sync settings apply to the final generated document. No model downloads or automatic startup are required by the site.
+
+Skip AI to proceed immediately with standard matching. An unreachable helper, either missing model, a timeout, an invalid selection or an AI draft that cannot fit triggers the same fallback. Skipping stops waiting in the browser. A running local generation may take a little longer to finish. The source comment and Resume review identify the path used. Both paths must compile to one page without reported overflow or missing characters. Run node --test *.test.mjs to test the selection guards.

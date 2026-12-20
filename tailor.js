@@ -152,7 +152,10 @@ export function rank(profile,jd,override=-1) {
 function makeHead(t,grades,selected) {
   let head=(grades?t.head:t.shortHead).split(sections.exp)[0];
   const intro=head.match(/\\section\*\{PROFILE\}\s*([^\n]+)/)?.[1];
-  if(intro){
+  if(intro && t.grounded){
+    const lead=intro.split(/(?<=\.)\s/)[0];
+    if(t.focusLine && lead!==intro)head=head.replace(intro,()=>lead+" "+t.focusLine);
+  }else if(intro){
     const lead=intro.split(/(?<=\.)\s/)[0];
     const topics=selected.map(x=>x.p.name);
     const safe=s=>typeof s==="string" && /^[a-zA-Z0-9 &+#.,()-]+$/.test(s);
@@ -162,8 +165,7 @@ function makeHead(t,grades,selected) {
       if(inTrack(t,/mechanical design/i) && !topics.some(n=>/battery.*latch/i.test(n)))
         summary="Design studies include "+pair+".";
       if(inTrack(t,/data and business/i)){
-        const skills=new Set(selected.flatMap(x=>x.p.skills));
-        const kit=["SQL","Python","pandas","SQLite"].filter(x=>skills.has(x)).slice(0,2);
+        const kit=["SQL","Python","pandas","SQLite"].filter(x=>selected.slice(0,2).every(y=>y.p.skills.includes(x))).slice(0,2);
         if(kit.length===2 && !topics.some(n=>/lead funnel/i.test(n)))
           summary="Applied "+kit.join(" and ")+" to "+pair+".";
       }
