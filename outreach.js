@@ -1,6 +1,7 @@
 import {parseProfile} from "./tailor.js?v=2";
 import {kinds, channels, states, day, nextDue, due, emailOK, checkContact, evidence, message, mailFile, clean, contacts} from "./messages.js?v=2";
-import {peoplePanel,sourceLink} from "./people.js?v=1";
+import {peoplePanel,sourceLink} from "./people.js?v=2";
+import {mailAction,settingsLink,resultLabel} from "./workmail.js?v=1";
 
 const by = (el,s)=>el.querySelector(s);
 const make = (tag,text,cls="")=>{
@@ -150,10 +151,10 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
     $("[data-export]").disabled=!all.length;
     $("[data-export]").onclick=()=>{
       const cell=s=>'"'+String(s||"").replace(/^\s*[=+@-]/,x=>"'"+x).replaceAll('"','""')+'"';
-      const data=[["Name","Email","Company","Role","Job ID","Purpose","Applied","Status","Last sent","Follow up","Channel","Subject","Message","LinkedIn","Source"]];
+      const data=[["Name","Email","Company","Role","Job ID","Purpose","Applied","Status","Last sent","Follow up","Channel","Subject","Message","LinkedIn","Source","Email check"]];
       for(const r of all){
         const sent=r.history.at(-1);
-        data.push([r.person,r.email,r.company,r.role,r.ref,kinds[r.kind],r.applied,states[r.status],sent?.date,r.due,channels[r.channel],r.lastSubject,r.lastBody,r.linkedin,r.contactSource]);
+        data.push([r.person,r.email,r.company,r.role,r.ref,kinds[r.kind],r.applied,states[r.status],sent?.date,r.due,channels[r.channel],r.lastSubject,r.lastBody,r.linkedin,r.contactSource,r.mailResult?resultLabel(r.mailResult):""]);
       }
       download("Outreach-"+day()+".csv","\uFEFF"+data.map(a=>a.map(cell).join(",")).join("\r\n"),"text/csv;charset=utf-8");
     };
@@ -216,8 +217,9 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
       '<div class="r-grid"><div class="r-left">',
       '<div class="r-section"><strong>Contact & opportunity</strong><button data-new><i data-lucide="plus"></i>New</button></div>',
       '<div class="r-pair"><label>Purpose<select name="kind"></select></label><label>Recipient<select name="audience"></select></label></div>',
-      '<div class="r-pair"><label>Name<input name="person" placeholder="First name" maxlength="80"></label><label>Email<input type="email" name="email" maxlength="200" placeholder="Optional"></label></div>',
+      '<div class="r-pair"><label>Name<input name="person" placeholder="Full name" maxlength="80"></label><label>Email<input type="email" name="email" maxlength="200" placeholder="Optional"></label></div>',
       '<div class="r-pair"><label>Company<input name="company" maxlength="95" placeholder="Company name"></label><label>Role<input name="role" maxlength="140" placeholder="Job title"></label></div>',
+      '<div class="h-composer"></div>',
       '<label class="r-check"><input type="checkbox" name="already">I already applied</label>',
       '<div class="r-pair"><label>Applied on<input type="date" name="applied"></label><label>Job ID<input name="ref" maxlength="60" placeholder="Optional"></label></div>',
       '<details data-job><summary>Job link or description</summary><div class="r-detail">',
@@ -260,6 +262,15 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
       if(el.type==="checkbox")el.checked=r[el.name];else el.value=r[el.name]||"";
       el.disabled=!!step||locked;
       el.oninput=()=>{
+        if(["person","company","email"].includes(el.name)){
+          if(el.name!=="email"){
+            if(r.mailResult?.status==="valid")field("email").value=r.email="";
+            r.linkedin=""; r.contactSource="";
+            left.querySelector(".f-origin")?.remove();
+            if(el.name==="company")r.domain="";
+          }
+          delete r.mailResult;
+        }
         r[el.name]=el.type==="checkbox"?el.checked:clean(el.value);
         if(el.name==="kind" && ["referral","advice"].includes(r.kind))field("audience").value=r.audience="peer";
         if(el.name==="url")field("ref").value=r.ref=extractID(r.url);
@@ -281,7 +292,10 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
         if(!page.contains(btn) || r.url!==url)return;
         if(!data.text || !data.title)return note(data.error||"Paste the job description instead.",true);
         field("role").value=r.role=clean(data.title).slice(0,140);
-        field("company").value=r.company=clean(data.company).slice(0,95)||r.company;
+        if(data.company && clean(data.company).toLowerCase()!==r.company.toLowerCase()){
+          field("company").value=clean(data.company).slice(0,95);
+          field("company").dispatchEvent(new Event("input"));
+        }
         field("url").value=r.url=data.sources?.[0]?.url||r.url;
         field("ref").value=r.ref=extractID(r.url)||r.ref;
         jd.value=r.jd=data.text;
@@ -305,11 +319,25 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
       $("[data-channels]").append(tabs[k]);
     }
     let selected, conflict, valid;
+    const hunter=mailAction(()=>({...r,blocked:checkContact(records(key),r)==="blocked"}),result=>{
+      r.mailResult=result;
+      if(result.status==="valid"){
+        field("email").value=r.email=result.email;
+        r.channel="email";
+      }
+      refresh();
+    });
+    const workmail=$(".h-composer");
+    if(!step && !locked){
+      workmail.append(hunter.control,settingsLink(),make("small","Hunter Free · Send name, employer and profile handle to find (1 credit), or email to verify (½ credit)."));
+    }else if(r.mailResult)workmail.append(make("small",resultLabel(r.mailResult)));
+    else workmail.hidden=true;
     const help=$("[data-help]");
     function counter(){
       $("[data-count]").textContent=r.channel==="invite" ? body.value.length+" / 200 characters" : (body.value.trim().match(/\S+/g)||[]).length+" words";
       const email=r.channel==="email";
       valid=!!(r.company && r.role && body.value.trim() && (!email || subject.value.trim()) && emailOK(r.email) &&
+        !(email && r.email && r.mailResult && r.mailResult.status!=="valid") &&
         !(r.channel==="invite" && body.value.length>200) && !(r.applied>day() && !field("applied").parentNode.hidden));
       for(const name of ["copy","gmail","mail","eml","sent","sub"])$("[data-"+name+"]").disabled=!valid||locked||conflict==="blocked";
       $("[data-sent]").disabled ||= !(r.person||r.email);
@@ -325,6 +353,7 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
       $(".r-warning").textContent=warn;
     }
     function refresh(){
+      hunter.refresh();
       const email=r.channel==="email";
       const applied=r.kind==="applied" || (r.kind==="referral" && r.already);
       field("already").parentNode.hidden=r.kind!=="referral";

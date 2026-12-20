@@ -120,3 +120,14 @@ dialog:has(.reach) h2 { letter-spacing:-.6px; font-size:22px; }
   .reach .f-form > :is(:first-child,button) { grid-column:1/-1; }
   #body .reach .r-bar .r-switch button { padding:6px 7px; font-size:12px; }
 }
+.reach .h-service, .reach .h-composer { display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--soft); padding:8px 12px; border-radius:10px; font-size:12px; margin-top:10px; }
+.reach .h-service a, .reach .h-composer a {flex:none; white-space:nowrap;}
+.reach .h-composer { margin:0; flex-wrap:wrap; gap:4px 8px; padding:7px 10px; }
+.reach .h-action {display:flex; flex-wrap:wrap; align-items:center; gap:5px 9px; }
+#body .reach .h-action .h-button {border:1px solid var(--edge); color:var(--accent); min-height:30px; padding:5px 10px; background:var(--bg); }
+#body .reach .h-action .h-button:hover {background:var(--tint);}
+#body .reach .h-action .h-valid {color:var(--value);font-weight:560;}
+.reach .h-action small:empty {display:none!important;}
+.reach .f-card .h-action {margin-top:3px;}
+.reach .f-card .f-end {margin-top:1px;}
+@media(max-width:640px) { .reach .h-service { flex-wrap:wrap; gap:0; } }

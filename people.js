@@ -1,3 +1,4 @@
+import {mailAction,settingsLink} from "./workmail.js?v=1";
 // Contact discovery is opt-in. Send search fields only, never a resume or tracker.
 const make=(tag,text="",cls="")=>{
   const el=document.createElement(tag);
@@ -28,6 +29,9 @@ export function peoplePanel(page,state,from,check,compose){
     '<div class="f-status" role="status" aria-live="polite"></div><div class="f-output"></div><div class="f-more"></div>'
   ].join("");
   page.append(panel);
+  const service=make("div","","h-service");
+  service.append(make("small","Hunter Free · Find sends one name, employer and profile handle to Hunter. Verify sends only the address. Up to 1 credit to find or ½ to verify."),settingsLink());
+  panel.querySelector(".f-sub").after(service);
   const $=s=>panel.querySelector(s),form=$("form"), go=$("form button");
   const target=form.elements.target,role=form.elements.title,location=form.elements.location,applied=$("[data-applied]");
   const status=$(".f-status"),out=$(".f-output"),more=$(".f-more");
@@ -58,7 +62,8 @@ export function peoplePanel(page,state,from,check,compose){
     out.replaceChildren();
     const company=data.company, title=data.title||"", city=data.location||"";
     searches(company,title,city);
-    const all=[...data.people,...data.inboxes.map(x=>({...x,kind:"post"}))];
+    for(const source of data.inboxes)source.kind="post";
+    const all=[...data.people,...data.inboxes];
     const summary=make("div","","f-summary");
     const meta=make("div");
     meta.append(make("strong",[company,title,city].filter(Boolean).join(" · ")),
@@ -85,9 +90,10 @@ export function peoplePanel(page,state,from,check,compose){
     for(const x of rows){
       if(state.filter && state.filter!=="all" && state.filter!==x.kind)continue;
       const post=x.kind==="post", mail=x.email||"";
+      const usable=mail && (!x.mailResult || x.mailResult.status==="valid");
       const record={company,role:title,url:data.jobUrl||"",person:x.name||"",email:mail,
         linkedin:post?"":x.url,contactSource:x.url,audience:post?"recruiter":x.kind,
-        channel:mail?"email":"dm"};
+        domain:data.domain||"",mailResult:x.mailResult,channel:usable?"email":"dm"};
       const prev=check(record);
       const card=make("div","","f-card");
       const head=make("div","","f-head");
@@ -99,16 +105,24 @@ export function peoplePanel(page,state,from,check,compose){
       }else{
         card.append(make("small",x.why.join(" · ")),make("div",mail || "No published work email","f-mail"));
       }
+      if(!prev){
+        const tool=mailAction(()=>record,result=>{
+          x.mailResult=result;
+          if(result.status==="valid")x.email=result.email;
+          if(out.isConnected && state.result===data)render(data);
+        });
+        card.append(tool.control);
+      }
       const footer=make("div","","f-end");
-      const action=make("button",prev==="blocked"?"Do not contact":prev?"In tracker":mail?"Draft email →":"Draft LinkedIn →","r-soft");
-      action.disabled=!!prev;
+      const action=make("button",prev==="blocked"?"Do not contact":prev?"In tracker":usable?"Draft email →":"Draft LinkedIn →","r-soft");
+      action.disabled=!!prev || !!(post && x.mailResult && x.mailResult.status!=="valid");
       action.onclick=()=>{
         if(post && !x.exact && !confirm("This address comes from a separate hiring source. Have you checked that it is current and relevant?"))return;
         const already=applied.checked;
         compose({...record,already,kind:x.kind==="peer"?"referral":already?"applied":"cold"});
       };
       footer.append(action);
-      if(mail && !prev){
+      if(usable && !prev){
         const copy=make("button","Copy email");
         copy.onclick=async()=>{
           try{await navigator.clipboard.writeText(mail);copy.textContent="Copied";}
