@@ -1,4 +1,4 @@
-import { parseProfile, rank, candidates, fits } from "./tailor.js";
+import { parseProfile, rank, candidates, fits } from "./tailor.js?v=2";
 import { githubSync } from "./sync.js";
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";
@@ -925,6 +925,7 @@ function snippets() {
   }
 }
 const profileKey = key + ":resume-profile";
+let jobSources=[],jobSourceText="",jobSourceNote="";
 function tailor() {
   show("Tailor resume");
   let profile;
@@ -963,82 +964,194 @@ function tailor() {
     localStorage.removeItem(profileKey);
     tailor();
   }, "", controls);
-  const field = el("textarea");
-  field.placeholder = "Paste a job description, starting with the role title…";
+  const modes=el("div");
+  modes.className="tailorModes";
+  const field=el("textarea");
+  field.placeholder="Paste the job description or a public posting link…";
   field.setAttribute("aria-label","Job description");
-  field.value = jobText;
-  field.maxLength = 25000;
-  const track = el("select");
+  field.value=jobText;
+  field.maxLength=25000;
+  function input(hint,max) {
+    const x=el("input");
+    x.placeholder=hint;x.setAttribute("aria-label",hint);
+    x.maxLength=max;x.autocomplete="off";
+    return x;
+  }
+  const link=input("https://… public job posting",4096);
+  const title=input("Job title",120), company=input("Company",90);
+  const track=el("select");
   track.setAttribute("aria-label","Career track");
   track.add(new Option("Match automatically","-1"));
   profile.tracks.forEach((t,i)=>track.add(new Option(t.name,i)));
-  const grades = el("input"), label = el("label");
-  grades.type = "checkbox";
+  const grades=el("input"), label=el("label");
+  grades.type="checkbox";
   label.append(grades," Include CGPA and school marks");
-  const summary = el("div");
-  summary.className = "matchSummary";
-  const name = el("input");
-  name.placeholder = "Project name (optional)";
-  name.setAttribute("aria-label","Project name");
-  box.append(field,track,summary,label,name);
-  const go = action("Create one-page resume", buildDraft, "sparkles");
+  const lookupNote=el("small");
+  lookupNote.textContent="Open Folio Web Lookup on your PC first. Only the URL or company and title go to the helper. Research queries go to public search engines.";
+  const summary=el("div"),sources=el("details");
+  sources.className="jobSources";
+  sources.hidden=true;
+  summary.className="matchSummary";
+  const name=input("Project name (optional)",100);
+  let mode=0, sourceText="", working=false;
+  const tabs=["Paste JD","Job link","Title + company"].map((s,i)=>action(s,()=>switchMode(i),"",modes));
+  box.append(modes,link,title,company,lookupNote,field,sources,track,summary,label,name);
+  const go=action("Create one-page resume",buildDraft,"sparkles");
   go.className="primary";
   box.append(message);
-  note("Creates a separate project. Your JD stays in this tab. The new resume follows your existing project sync settings.");
+  note("Creates a new project. Only the generated resume follows your project sync settings.");
+  function switchMode(i) {
+    mode=i;
+    tabs.forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
+    link.hidden=i!==1;
+    title.hidden=company.hidden=i!==2;
+    lookupNote.hidden=i===0;
+    field.hidden=i!==0;
+    sources.hidden=i!==0||!sources.childNodes.length;
+    refresh();
+    [field,link,title][i].focus();
+  }
   function refresh() {
-    jobText=field.value;
-    const result = rank(profile,jobText,+track.value);
-    const short = jobText.trim().split(/\s+/).length < 10;
+    if(working)return;
+    message.textContent="";
     summary.replaceChildren();
-    go.disabled = !result || !jobText.trim();
-    if (!result || !jobText.trim()) {
-      summary.textContent = jobText.trim() ? "Choose a career track to guide the match." : "Paste a role to see your strongest projects.";
+    if(!mode&&/^https:\/\/[^\s]+$/i.test(field.value.trim())) {
+      link.value=field.value.trim();field.value=jobText="";
+      switchMode(1);return;
+    }
+    if(mode){
+      go.textContent=mode===1?"Extract & create resume":"Research & create resume";
+      go.disabled=mode===1?!/^https:\/\/\S+$/i.test(link.value.trim()):!(title.value.trim()&&company.value.trim());
+      summary.textContent=mode===1?"Use a single job posting. Sign-in pages and job directories may need a pasted JD.":"Checks company context, related jobs at the company and comparable roles elsewhere. Results inform selection only.";
       return;
     }
-    const title=el("b");
-    title.textContent=result.track.name;
-    summary.append(title);
-    for (const {p,hits} of result.ranked.slice(0,3)) {
+    go.textContent="Create one-page resume";
+    jobText=field.value;
+    if(jobText!==sourceText)sources.hidden=true;
+    const result=rank(profile,jobText,+track.value);
+    go.disabled=!result||!jobText.trim();
+    if(go.disabled){
+      summary.textContent=jobText.trim()?"Choose a career track to guide the match.":"Paste a role to see your strongest projects.";
+      return;
+    }
+    const t=result.track;
+    const heading=el("b");
+    heading.textContent=t.name+" · "+t.jobs.length+" experiences / "+t.count+" projects";
+    summary.append(heading);
+    const orgs=el("div");
+    orgs.textContent=t.jobs.map(x=>x.name.split(/,| -- /)[0]).join(" · ");
+    summary.append(orgs);
+    for(const {p,hits} of result.ranked.slice(0,t.count)){
       const line=el("div");
       line.textContent=p.name;
-      line.title=hits.length ? "Matches: "+hits.join(", ") : "Track default";
+      line.title=hits.length?"Matches: "+hits.join(", "):"Track default";
       summary.append(line);
     }
-    message.textContent=short ? "Title-only match. Add the responsibilities for more specific results." : "";
+    if(result.missing.length){
+      const gaps=el("small");
+      gaps.textContent="Check coverage: "+result.missing.slice(0,6).join(", ");
+      summary.append(gaps);
+    }
+    if(jobText.trim().split(/\s+/).length<10)message.textContent="Title-only match. Use Title + company for research.";
   }
-  field.oninput=track.onchange=refresh;
-  refresh();
-  field.focus();
-  async function buildDraft() {
-    const {track:t,ranked}=rank(profile,field.value,+track.value);
-    const active=()=>dlg.open && box.contains(go);
+  for(const x of [field,company,title,link])x.oninput=refresh;
+  track.onchange=refresh;
+  switchMode(0);
+  const active=()=>dlg.open&&box.contains(go);
+  async function lookup() {
+    const payload=mode===1?{url:link.value.trim()}:{title:title.value.trim(),company:company.value.trim()};
+    let data;
+    try {
+      const r=await fetch("http://127.0.0.1:8768/lookup",{
+        method:"POST",headers:{"Content-Type":"application/json"},credentials:"omit",referrerPolicy:"no-referrer",
+        body:JSON.stringify(payload),signal:AbortSignal.timeout(65000)
+      });
+      data=await r.json();
+    } catch {
+      throw Error("Lookup unavailable. Launch Folio Web Lookup from your desktop and allow local network access if prompted. You can also use Paste JD.");
+    }
+    if(!active())return;
+    if(!data.text||!Array.isArray(data.sources))throw Error(data.error||"Could not extract this job. Paste the JD instead.");
+    field.value=sourceText=data.text;
+    sources.replaceChildren();
+    const head=el("summary");
+    head.textContent="Sources ("+data.sources.length+") · "+data.note;
+    sources.append(head);
+    for(const x of data.sources){
+      if(!/^https:\/\//i.test(x.url))continue;
+      const a=el("a");a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";
+      a.textContent=x.stage+" · "+x.title;sources.append(a);
+    }
+    if(!name.value.trim())name.value=[data.company,data.title].filter(Boolean).join(" — ").slice(0,100);
+    jobText=data.text;
+    jobSources=Array.from(data.sources,x=>({title:x.title,stage:x.stage,url:x.url}));
+    jobSourceText=jobText;jobSourceNote=data.note;
+    working=false;switchMode(0);working=true;
+    go.disabled=true;
+  }
+  async function buildDraft(){
+    if(working)return;
     const inputs=box.querySelectorAll("button,textarea,select,input");
     inputs.forEach(x=>x.disabled=true);
-    try {
-      let attempt=0;
-      for (const draft of candidates(t,ranked.slice(0,3),grades.checked)) {
+    working=true;
+    let error="";
+    try{
+      if(mode){
+        message.textContent=mode===1?"Reading job posting…":"Researching company, role and similar positions…";
+        await lookup();
+        if(!active())return;
+      }
+      const match=rank(profile,field.value,+track.value);
+      if(!match)throw Error("Choose a track, then create the resume.");
+      const {track:t,ranked}=match;
+
+      let attempt=0, spaced=false;
+      const layouts=candidates(t,ranked.slice(0,3),grades.checked);
+      let roomier,verified;
+      while(true){
+        const draft=roomier || layouts.next().value;
+        if(!draft)break;
+        roomier=null;
         if (!active()) return;
         message.textContent=attempt++ ? "Fitting complete bullets to one page…" : "Checking the PDF in Folio…";
         const r=await typeset({"main.tex":draft.source},"main.tex","pdftex");
         if (!r.ok || !r.pdf) throw Error("The profile could not compile. Check the template or reload Folio.");
         const doc=await pdfjs.getDocument({data:r.pdf.slice(),isEvalSupported:false}).promise;
         const ok=fits(doc.numPages,String(r.log));
+        if(ok && !spaced) {
+          const sheet=await doc.getPage(1);
+          const {items}=await sheet.getTextContent();
+          const bottom=items.filter(x=>x.str.trim()).reduce((m,x)=>Math.min(m,x.transform[5]),Infinity);
+          if(Number.isFinite(bottom) && bottom>78 && draft.source.includes("itemsep=2.6pt")){
+            spaced=true;
+            verified=draft.source;
+            roomier={...draft,source:draft.source.replace("itemsep=2.6pt","itemsep=3.6pt")
+              .replace("topsep=4pt","topsep=5pt").replace("{9pt}{6pt}","{10pt}{7pt}")};
+          }
+        }
         await doc.destroy();
-        if (!ok) continue;
+        if(roomier)continue;
+        if(!ok && !verified)continue;
+        if(!ok)draft.source=verified;
         if (!active()) return;
         const base=name.value.trim().slice(0,100) || t.name+" resume";
         let title=base, n=2;
         while (state.projects.some(x=>x.name===title)) title=base+" ("+(n++)+")";
         const source="% Folio: one-page resume\n"+draft.source;
         create({...project(title,{"main.tex":source}), onePage:true});
-        toast("One page verified · "+draft.count+" projects");
+        toast("One page · "+t.jobs.length+" experiences · "+draft.count+" projects"+(jobText===jobSourceText?" · Sources in Resume review":""));
         return;
       }
       throw Error("No safe one-page fit. Try omitting marks or changing the track. Nothing was saved.");
     } catch(e) {
-      if (active()) message.textContent=e.message;
+      error=e.message;
     } finally {
+      working=false;
       inputs.forEach(x=>x.disabled=false);
+      if(active()){
+        refresh();
+        if(error){message.textContent=error;message.scrollIntoView({block:"nearest"});}
+      }
     }
   }
 }
@@ -1046,6 +1159,19 @@ function tailor() {
 
 function review() {
   show("Resume review");
+  if(jobSources.length && jobText === jobSourceText){
+    note(jobSourceNote);
+    const links=el("details"),heading=el("summary");
+    links.className="jobSources";
+    heading.textContent="Research sources ("+jobSources.length+")";
+    links.append(heading);
+    for(const x of jobSources){
+      if(!/^https:\/\//i.test(x.url))continue;
+      const a=el("a");a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";
+      a.textContent=x.stage+" · "+x.title;links.append(a);
+    }
+    box.append(links);
+  }
   if (!pdf || built !== revision) {
     note("Compile your changes first.");
     return;
