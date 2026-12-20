@@ -10,6 +10,9 @@ for (let dir of [vendor + "src", tex, ".build"])
 for (let f of [
   "app.js",
   "tailor.js",
+  "outreach.js",
+  "outreach.css",
+  "messages.js",
   "engine.js",
   "sync.js",
   "index.html",

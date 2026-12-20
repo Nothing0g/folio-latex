@@ -54,3 +54,15 @@ The private JSON format uses format "folio-resume-1", name, tracks and projects.
 Use Paste JD for local-only matching, or start the optional **Folio Web Lookup** desktop helper. Choose Job link for a public HTTPS posting, or Title + company for SearXNG research. The optional lookup sends only the URL or company and title to the loopback helper on port 8768. Search requests go to external search providers. Check the retrieved text and source links in Resume review during this tab session. Snippets and comparable roles are context, not proof of hiring. A blocked or script-only page may require a pasted JD.
 
 Mechanical and plant design roles use three experience entries and two projects. Technology and other tracks use two experiences and three projects. Candidate evidence is ranked locally. The compiler checks each draft before project creation. The helper is a separate Windows installation, not hosted on GitHub Pages.
+
+### Outreach
+
+Use **Outreach** on the projects page or the envelope in the editor. A newly tailored project remembers its role, company, posting URL and first matched project in this browser when available. You can also enter a role and company, paste a description or extract a public job link. Verify the recipient, application status, dates, evidence and links before use.
+
+* Choose Cold introduction, After applying, Referral request or Networking & advice. For a referral after applying, check **I already applied**. Select a recruiter, hiring manager or employee. Add a personal opening if you have a genuine connection.
+* Edit the email, LinkedIn message or connection note. Regenerate replaces edits for the selected channel. Templates and matching run locally with the loaded profile. No language model or mail account is required.
+* **Save draft** keeps the contact, job details, chosen evidence ID and messages locally. Save before closing. The full JD stays in memory. **Tracker** can import up to 200 CSV rows from the downloadable template and export a spreadsheet of contacts and the latest saved messages. Imports skip existing contacts and invalid rows. Treat the CSV as private.
+* Copy or export a draft, or open a composer. Gmail and Mail pass the recipient, subject and body to the selected service when clicked. Attach a PDF manually there. For an email file with the current one-page PDF, open the tailored project, wait for compilation, select **Include current resume in EML**, and download the EML. Draft handling varies by email client.
+* After sending yourself, select **Mark sent**. Follow-ups appear in Tracker after five weekdays and then seven more. Use the original thread for replies. Set status to Replied, Interview, Closed or Do not contact to stop reminders. Reminders appear in Folio only. No inbox monitoring, contact discovery or automatic sending occurs.
+
+Outreach entries and profile data use browser storage scoped by Folio path and stay outside project sync. Clearing site data removes them. Forgetting the profile does not delete separately saved messages. Remove those in Tracker. Run `node --test outreach.test.mjs` to check composition, scheduling, contact checks and CSV handling.

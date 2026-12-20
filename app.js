@@ -1,4 +1,5 @@
 import { parseProfile, rank, candidates, fits } from "./tailor.js?v=2";
+import { openOutreach, remember, badge } from "./outreach.js?v=1";
 import { githubSync } from "./sync.js";
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";
@@ -925,7 +926,15 @@ function snippets() {
   }
 }
 const profileKey = key + ":resume-profile";
+function outreach(){
+  const project=onHome()?null:p;
+  openOutreach({key,show,box,profileKey,project,download,icons,
+    pdf:project && built===revision && !$("#download").disabled ? latestPdf.get(project):null});
+}
+window.addEventListener("storage",()=>badge(key));
+window.addEventListener("focus",()=>badge(key));
 let jobSources=[],jobSourceText="",jobSourceNote="";
+let lastTarget=null;
 function tailor() {
   show("Tailor resume");
   let profile;
@@ -1084,6 +1093,8 @@ function tailor() {
     }
     if(!name.value.trim())name.value=[data.company,data.title].filter(Boolean).join(" — ").slice(0,100);
     jobText=data.text;
+    lastTarget={company:data.company||"",role:data.title||"",
+      url:mode===1?data.sources[0]?.url||link.value.trim():""};
     jobSources=Array.from(data.sources,x=>({title:x.title,stage:x.stage,url:x.url}));
     jobSourceText=jobText;jobSourceNote=data.note;
     working=false;switchMode(0);working=true;
@@ -1139,6 +1150,10 @@ function tailor() {
         while (state.projects.some(x=>x.name===title)) title=base+" ("+(n++)+")";
         const source="% Folio: one-page resume\n"+draft.source;
         create({...project(title,{"main.tex":source}), onePage:true});
+        const first=field.value.trim().split(/\n/)[0].trim();
+        const target=jobText===jobSourceText && lastTarget ? lastTarget :
+          {role:first.length<=85 ? first.replace(/^(?:job title|role|position)\s*:\s*/i,""):""};
+        remember(key,p.uid,{...target,proof:ranked[0].p.id});
         toast("One page · "+t.jobs.length+" experiences · "+draft.count+" projects"+(jobText===jobSourceText?" · Sources in Resume review":""));
         return;
       }
@@ -1159,6 +1174,7 @@ function tailor() {
 
 function review() {
   show("Resume review");
+  action("Draft outreach",outreach,"mail");
   if(jobSources.length && jobText === jobSourceText){
     note(jobSourceNote);
     const links=el("details"),heading=el("summary");
@@ -1341,6 +1357,7 @@ for (let [icon, title, fn] of [
   ["history", "Version history", historyPanel],
   ["sparkles", "Tailor resume", tailor],
   ["scan-text", "Resume review", review],
+  ["mail", "Outreach", outreach],
   ["cloud", "Private GitHub sync", syncPanel],
   ["", "", ""],
   [
@@ -1550,6 +1567,8 @@ function initWorkspace() {
     workspaceSave();
   };
   $("#tailorTop").onclick = tailor;
+  $("#outreachTop").onclick = outreach;
+  badge(key);
   $("#newProject").onclick = $("#mobileNew").onclick = templates;
   $("#importProject").onclick = $("#importTop").onclick = () => upload(true);
   $("#homeSettings").onclick = settings;
@@ -1908,6 +1927,7 @@ function manageProject(q, inEditor = false) {
           remove("Delete local project?", () => {
             if (q.cloud) (state.ignored ??= []).push(q.cloud.id);
             state.projects.splice(state.projects.indexOf(q), 1);
+            try { localStorage.removeItem(key+":target:"+q.uid); } catch {}
             if (p === q) p = state.projects[0];
             state.current = state.projects.indexOf(p);
             workspaceSave();
