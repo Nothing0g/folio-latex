@@ -11,6 +11,7 @@ for (let f of [
   "app.js",
   "tailor.js",
   "outreach.js",
+  "people.js",
   "outreach.css",
   "messages.js",
   "engine.js",

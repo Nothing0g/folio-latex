@@ -66,3 +66,11 @@ Use **Outreach** on the projects page or the envelope in the editor. A newly tai
 * After sending yourself, select **Mark sent**. Follow-ups appear in Tracker after five weekdays and then seven more. Use the original thread for replies. Set status to Replied, Interview, Closed or Do not contact to stop reminders. Reminders appear in Folio only. No inbox monitoring, contact discovery or automatic sending occurs.
 
 Outreach entries and profile data use browser storage scoped by Folio path and stay outside project sync. Clearing site data removes them. Forgetting the profile does not delete separately saved messages. Remove those in Tracker. Run `node --test outreach.test.mjs` to check composition, scheduling, contact checks and CSV handling.
+
+### Find people
+
+Start the updated **Folio Web Lookup** shortcut and open **Outreach → Find people**. Enter a public job link or a company. Add a role and location for narrower results. India is the default location if the posting and input provide none. Select **I already applied** for post-application messages. Each selection creates a fresh draft. Save your existing work before switching contacts.
+
+The optional local helper accepts the **people** action on its existing lookup endpoint. It reads the public posting when supplied and uses the local SearXNG instance to search public results for the employer, team, role, location and public job ID. Search providers see those terms. Queries and snippets may be reused in helper memory for up to an hour. The finder does not send the candidate profile or contact tracker. No LinkedIn sign-in, email verification service or paid enrichment key is required. Direct search links are available if providers are unavailable.
+
+Profile titles and snippets are evidence of a possible match. Check current employment, location, and involvement with the vacancy yourself. Published work addresses require an employer domain match and a hiring context. A recruiting post may concern a different job. Source links are provided for review and addresses are never generated from a naming pattern. Picking a person with no email opens the LinkedIn draft. Saving a contact keeps the profile or source link with the local record. No messages or connection requests are sent.
