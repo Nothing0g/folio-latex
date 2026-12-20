@@ -1,4 +1,5 @@
-import { parseProfile, rank, candidates, fits } from "./tailor.js?v=2";
+import { parseProfile, rank, candidates, fits } from "./tailor.js?v=3";
+import { decision, refine } from "./local-ai.js?v=1";
 import { openOutreach, remember, badge } from "./outreach.js?v=3";
 import { githubSync } from "./sync.js";
 import { typeset } from "./engine.js";
@@ -1005,9 +1006,17 @@ function tailor() {
   let mode=0, sourceText="", working=false;
   const tabs=["Paste JD","Job link","Title + company"].map((s,i)=>action(s,()=>switchMode(i),"",modes));
   box.append(modes,link,title,company,lookupNote,field,sources,track,summary,label,name);
+  const aiLabel=el("label"), ai=el("input"),info=el("small"),skipAI=el("button");
+  ai.type="checkbox"; ai.checked=true;
+  aiLabel.className="remember";
+  aiLabel.append(ai," Tailor with local Qwen 4B + 9B");
+  info.textContent="Uses Ollama through Folio Web Lookup. Only job text and selected evidence go to localhost. Standard matching takes over if unavailable.";
+  skipAI.textContent="Skip AI and use standard matching";
+  skipAI.hidden=true;
+  box.insertBefore(aiLabel,name);box.insertBefore(info,name);
   const go=action("Create one-page resume",buildDraft,"sparkles");
   go.className="primary";
-  box.append(message);
+  box.append(skipAI,message);
   note("Creates a new project. Only the generated resume follows your project sync settings.");
   function switchMode(i) {
     mode=i;
@@ -1114,8 +1123,25 @@ function tailor() {
       }
       const match=rank(profile,field.value,+track.value);
       if(!match)throw Error("Choose a track, then create the resume.");
-      const {track:t,ranked}=match;
-
+      let enhanced=null;
+      if(ai.checked){
+        const controller=new AbortController();
+        const stop=()=>controller.abort();
+        dlg.addEventListener("close",stop,{once:true});
+        skipAI.disabled=false;skipAI.hidden=false;skipAI.onclick=stop;
+        try{
+          enhanced=await refine(match,field.value,(stage,data)=>decision(stage,data,controller.signal),
+            text=>{message.textContent=text;message.scrollIntoView({block:"nearest"});});
+        }catch{enhanced=null;}
+        finally{
+          dlg.removeEventListener("close",stop);skipAI.hidden=true;skipAI.onclick=null;
+        }
+        if(!active())return;
+      }
+      for(const plan of enhanced?[enhanced,match]:[match]){
+      const {track:t,ranked}=plan;
+      const method=plan===enhanced?"Qwen 4B + 9B":ai.checked?"Standard fallback":"Standard";
+      try{
       let attempt=0, spaced=false;
       const layouts=candidates(t,ranked.slice(0,3),grades.checked);
       let roomier,verified;
@@ -1124,7 +1150,7 @@ function tailor() {
         if(!draft)break;
         roomier=null;
         if (!active()) return;
-        message.textContent=attempt++ ? "Fitting complete bullets to one page…" : "Checking the PDF in Folio…";
+        message.textContent=method+" · "+(attempt++ ? "Fitting complete bullets to one page…" : "Checking the PDF in Folio…");
         const r=await typeset({"main.tex":draft.source},"main.tex","pdftex");
         if (!r.ok || !r.pdf) throw Error("The profile could not compile. Check the template or reload Folio.");
         const doc=await pdfjs.getDocument({data:r.pdf.slice(),isEvalSupported:false}).promise;
@@ -1148,14 +1174,16 @@ function tailor() {
         const base=name.value.trim().slice(0,100) || t.name+" resume";
         let title=base, n=2;
         while (state.projects.some(x=>x.name===title)) title=base+" ("+(n++)+")";
-        const source="% Folio: one-page resume\n"+draft.source;
+        const source="% Folio: one-page resume\n% Tailoring: "+method+"\n"+draft.source;
         create({...project(title,{"main.tex":source}), onePage:true});
         const first=field.value.trim().split(/\n/)[0].trim();
         const target=jobText===jobSourceText && lastTarget ? lastTarget :
           {role:first.length<=85 ? first.replace(/^(?:job title|role|position)\s*:\s*/i,""):""};
         remember(key,p.uid,{...target,proof:ranked[0].p.id});
-        toast("One page · "+t.jobs.length+" experiences · "+draft.count+" projects"+(jobText===jobSourceText?" · Sources in Resume review":""));
+        toast(method+" · One page · "+t.jobs.length+" experiences · "+draft.count+" projects");
         return;
+      }
+      }catch(e){if(plan===match)throw e;}
       }
       throw Error("No safe one-page fit. Try omitting marks or changing the track. Nothing was saved.");
     } catch(e) {
@@ -1174,6 +1202,8 @@ function tailor() {
 
 function review() {
   show("Resume review");
+  const method=String(p.files[p.entry]||"").match(/^% Tailoring: (Qwen 4B \+ 9B|Standard fallback|Standard)$/m);
+  if(method)note("Tailoring method · "+method[1]);
   action("Draft outreach",outreach,"mail");
   if(jobSources.length && jobText === jobSourceText){
     note(jobSourceNote);
