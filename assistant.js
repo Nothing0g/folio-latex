@@ -1,4 +1,5 @@
-import {parseProfile,rank} from "./tailor.js?v=3";
+import {targetRole,retarget} from "./retarget.js";
+import {parseProfile,rank} from "./tailor.js?v=4";
 import {jobLookup} from "./job-link.js";
 import {lists,plain,editList,targetList,facts,letter,tex} from "./writing.js?v=3";
 const el=(tag,text="",cls="")=>{const a=document.createElement(tag);a.textContent=text;a.className=cls;return a};
@@ -145,7 +146,7 @@ export function edit(ctx){
   const ai=aiOption(),status=feedback(),preview=el("div","","assistPreview");
   const go=el("button","Preview changes","primary"),accept=el("button","Apply and save previous version","primary");
   accept.hidden=true;
-  box.append(choose,prompt,el("small","Browser AI can select existing bullets by topic, e.g. “keep the best bullet about SQL”. To edit exact words, type replace “old text” with “new text”."),ai.group,go,status,preview,accept,letterButton);
+  box.append(choose,prompt,el("small","For a Folio resume, try “Change my resume from Data Analyst to Product Analyst”. Uses the saved master profile. Browser AI can select existing bullets by topic, e.g. “keep the best bullet about SQL”. To edit exact words, type replace “old text” with “new text”."),ai.group,go,status,preview,accept,letterButton);
   let change;
   function clear(){preview.replaceChildren();accept.hidden=true;change=null;status.textContent=""}
   choose.onchange=prompt.oninput=ai.box.onchange=clear;
@@ -155,7 +156,21 @@ export function edit(ctx){
     try{
       const literal=request.match(/^replace\s+["“]([^"”]+)["”]\s+with\s+["“]([^"”]*)["”]\.?$/i);
       let start,end,after,label;
-      if(literal){
+      const role=targetRole(request);
+      if(role&&selected==="-1"){
+        if(file!==q.entry)throw Error("Open the main resume file first.");
+        const saved=localStorage.getItem(ctx.profileKey);
+        if(!saved)throw Error("Import your master profile in Tailor resume first.");
+        const pick=ai.box.checked?choices=>infer("Which project should lead this resume? Answer with one number.",role+"\n"+choices.map((v,i)=>(i+1)+". "+v).join("\n"),status,dlg,choices.length,1):null;
+        const result=await retarget(raw,parseProfile(saved),role,pick,async source=>{
+          if(!dlg.open||!box.contains(go)||prompt.value.trim()!==request)throw Error("Request changed.");
+          status.textContent="Checking the one-page layout…";
+          await verify({...q.files,[file]:source},q.entry,q.engine,true);
+        });
+        start=raw.indexOf("\\section*{PROFILE}");end=raw.length;
+        after=result.source.slice(start);
+        label=result.track+" · One page · "+(result.ai?"Browser AI ranked projects":"Profile matching");
+      }else if(literal){
         start=raw.indexOf(literal[1]);end=start+literal[1].length;after=literal[2];label=file;
         if(start<0||raw.lastIndexOf(literal[1])!==start||/[\\{}%#$&_^~]/.test(literal[1]+after))throw Error("Use unique plain text without LaTeX symbols.");
       }else{

@@ -60,3 +60,22 @@ test("create, restore on clean second device and sync back with only a Google gr
  assert.equal(a.get().projects[0].name,"Updated");
  assert.equal(writes,2);
 });
+test("live tabs reuse a verified session, without storing credentials, and disconnect together",async()=>{
+ globalThis.document=new EventTarget();
+ globalThis.window=new EventTarget();
+ const channels=[];
+ window.BroadcastChannel=class extends BroadcastChannel{constructor(k){super(k);channels.push(this)}};
+ let prompts=0,marker;
+ window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>{prompts++;o.callback({access_token:"demo-grant",expires_in:3600})}})}}};
+ const data=snapshot(state,local);
+ globalThis.localStorage={getItem:()=>marker,setItem:(k,v)=>{marker=v}};
+ globalThis.fetch=async url=>url.includes("upload/")?Response.json({id:"1",version:"1"}):Response.json({files:marker?[{id:"1",version:"1"}]:[]});
+ const host={key:"testlive",read:()=>data,safe:()=>false,empty:()=>false,confirm:()=>true,status:()=>{}};
+ const wait=async f=>{for(let i=0;i<100&&!f();i++)await new Promise(r=>setTimeout(r,10));assert.ok(f())};
+ try{
+   const a=googleWorkspace(host);a.login();await wait(()=>marker);
+   const b=googleWorkspace(host);await wait(()=>b.connected());
+   assert.equal(prompts,1);assert.ok(!marker.includes("demo-grant"));
+   b.disconnect();await wait(()=>!a.connected());
+ }finally{channels.forEach(c=>c.close())}
+});

@@ -45,3 +45,12 @@ test("role evidence excludes unrelated work before ranking",()=>{
  assert.equal(facts(sample,"Data Analyst").some(x=>x.text.includes("wheel")),false);
  assert.equal(facts(sample,"Mechanical Engineer").length,1);
 });
+import {targetRole,transplant} from "./retarget.js";
+test("career change preserves layout, education and custom sections",()=>{
+ assert.equal(targetRole("make the whole resume from data analyst to product analyst without changing the format"),"product analyst");
+ assert.equal(targetRole("reduce Uber to two bullets"),"");
+ const raw="Preamble"+["PROFILE","EDUCATION","EXPERIENCE","PROJECTS","SKILLS","OTHER"].map(x=>"\\section*{"+x+"}old").join("")+"\\end{document}";
+ const changed=transplant(raw,raw.replaceAll("old","new").replace("Preamble","different"));
+ assert.ok(changed.startsWith("Preamble"));assert.ok(changed.includes("EDUCATION}old"));
+ assert.ok(changed.includes("OTHER}old"));assert.equal(changed.match(/new/g).length,4);
+});

@@ -18,6 +18,9 @@ export function parseProfile(text) {
         !str(t.head) || !str(t.shortHead) || !str(t.tail))) {
     throw Error("Choose your Folio profile JSON. A plain résumé or project ZIP cannot be used here.");
   }
+  // Repair legacy profile links missing the opening URL brace.
+  for(const x of p.projects)for(const k of ["case","source"])
+    x[k]=x[k].replace(/\\hrefhttps:\/\/(?=[^{}\s]+\}\{)/g,"\\href{https://");
   return p;
 }
 
