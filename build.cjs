@@ -8,6 +8,7 @@ const site = "dist/",
 for (let dir of [vendor + "src", tex, ".build"])
   fs.mkdirSync(dir, { recursive: true });
 for (let f of [
+  "CNAME",
   "app.js",
   "tailor.js",
   "local-ai.js",
