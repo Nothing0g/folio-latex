@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {planEdits} from "./editor-plan.js";
+import {lists} from "./writing.js";
+const block=String.raw`\resumeProject{Uber}{SQL}
+\begin{itemize}
+\item Built a report in order to monitor sample orders.
+\item Analysed 30 simulated bookings with SQL.
+\item Reviewed cancellations by region.
+\end{itemize}`;
+const other=block.replace("Uber","Fit app").replace("SQL.","Python.");
+const raw="header\n\\section*{PROJECTS}\n"+other+"\n"+block+"\n\\end{document}";
+const run=(cmd,ctx={})=>planEdits(raw,cmd,ctx);
+test("apply a batch preserving headers and footers",async()=>{
+ const c=await run("Could you put Uber first and limit every project to two bullets?");
+ assert.deepEqual(lists(c.source).map(g=>[g.label,g.items.length]),[["Uber",2],["Fit app",2]]);
+ assert.equal(raw.slice(0,c.start)+c.after+raw.slice(c.end),c.source);
+ assert.ok(c.source.includes("30 simulated bookings"));
+ assert.equal(c.source.split("\\section")[0],"header\n");
+});
+test("never interpret unsupported prose as a deletion",async()=>{
+ for(const cmd of ["add a PhD","make it sound incredible","reduce Uber to 2 bullets and add a fake job","replace “sample” with “paid”","remove the last bullet","do not remove the last Uber bullet","put Unknown first","move Uber before Unknown","reduce Uber to zero bullets","increase revenue to 100%","tailor my summary for data analyst"]){
+   await assert.rejects(run(cmd,{model:async()=>"1"}),undefined,cmd);
+ }
+});
+test("model is restricted to permutations of the original facts",async()=>{
+ const r=await run("rank Uber bullets by business impact",{model:async()=>"2,3,1"});
+ assert.equal(lists(r.source)[1].items[0],lists(raw)[1].items[1]);
+ for(const str of ["1,2,2","3,4,5","1",String.raw`\input{other}`])await assert.rejects(run("rank Uber bullets by impact",{model:async()=>str}));
+});
+test("swap a project only from saved evidence",async()=>{
+ const text=other.replace("Fit app","Loan approvals");
+ const profile=()=>({projects:[{name:"Loan approvals",source:text,case:text}]});
+ assert.equal((await run("swap Uber for Loan approvals",{profile})).source,raw.replace(block,text));
+ await assert.rejects(run("swap Uber for Space travel",{profile}));
+});
+test("plain language and constrained copy edits",async()=>{
+ for(const cmd of ["I want Uber down to two bullets","2 bullets for Uber","Please reduce Uber from three to two bullets"])assert.equal(lists((await run(cmd)).source)[1].items.length,2);
+ assert.equal((await run("tighten Uber")).source,raw.replace(block,block.replace("in order to","to")));
+ assert.match(lists((await run("move the Uber bullet about cancellations to the top")).source)[1].items[0],/cancellations/);
+});

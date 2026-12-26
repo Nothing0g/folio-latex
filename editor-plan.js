@@ -1,0 +1,257 @@
+// Interpret instructions as selections and permutations. Model output never enters TeX.
+import {lists,plain,editList} from "./writing.js?v=3";
+import {rank,candidates} from "./tailor.js?v=4";
+import {targetRole,retarget} from "./retarget.js";
+
+const fail=msg=>{throw Error(msg)};
+const norm=s=>plain(s).toLowerCase().replace(/[^a-z0-9+#]+/g," ").trim();
+const words=s=>new Set(norm(s).split(" ").filter(w=>w.length>=2&&!/^(the|of|and|for|in|at|my|project|projects|experience|internship|to|from|on|by|with|this|an|list|bullet|bullets|first|last|top|about|section)$/.test(w)));
+const hit=(s,w)=>(" "+norm(s)+" ").includes(" "+w+" ");
+const splice=(s,a,b,x)=>s.slice(0,a)+x+s.slice(b);
+function identify(options,query,strict=false){
+  const terms=words(query);
+  const ranks=options.map(o=>{
+    const name=words(o.label);
+    const score=[...terms].filter(w=>name.has(w)).length;
+    return {o,score};
+  }).sort((a,b)=>b.score-a.score);
+  if(!ranks[0]?.score||ranks[0].score===ranks[1]?.score||strict&&ranks[0].score!==terms.size)
+    fail("I couldn’t identify a unique entry. Use its full name or select a specific list.");
+  return ranks[0].o;
+}
+function blocks(raw){
+  return lists(raw).flatMap(g=>{
+    const pre=raw.slice(0,g.start);
+    const m=pre.match(/\\begin\{itemize\}(?:\[[^\]]*\])?\s*$/);
+    const header=pre.trimEnd().split("\n").at(-2)?.trim();
+    const tail=raw.slice(g.end).match(/^\s*\\end\{itemize\}/);
+    if(!m||!header||!tail||!/^\\resume(Project|Subheading)\{/.test(header))return [];
+    const start=pre.lastIndexOf(header),end=g.end+tail[0].length;
+    return [{...g,start,end,text:raw.slice(start,end),type:header.startsWith("\\resumeProject")?"project":"experience"}];
+  });
+}
+function swapOrder(raw,entries,ordered){
+  return entries.reduceRight((s,e,i)=>splice(s,e.start,e.end,ordered[i].text),raw);
+}
+const concise=[
+  ["in order to","to"],["utilized","used"],["utilised","used"],["made use of","used"],
+  ["a total of ",""],["on a daily basis","daily"],["on a monthly basis","monthly"],
+  ["on a weekly basis","weekly"],["as well as","and"],["for the purpose of","for"],
+  ["conducted an analysis of","analysed"],["carried out an analysis of","analysed"],
+  ["was responsible for developing","developed"],["performed an analysis of","analysed"],
+  ["in collaboration with","with"]
+];
+function tighten(text){
+  // Preserve command names, links and identifiers.
+  return text.replace(/\\(?:href|url)\{[^{}]*\}|\\[A-Za-z]+|[^\\{}%]+/g,s=>{
+    if(s.startsWith("\\"))return s;
+    for(const [a,b] of concise)s=s.replace(new RegExp("\\b"+a+"\\b","gi"),v=>/^[A-Z]/.test(v)&&b?b[0].toUpperCase()+b.slice(1):b);
+    return s;
+  });
+}
+function shift(items,from,to){
+  const next=items.slice();next.splice(to,0,...next.splice(from,1));return next;
+}
+function amount(s){
+  return s.replace(/\b(one|two|three|four|five|six|seven|eight|nine)\b/gi,x=>"zero one two three four five six seven eight nine".split(" ").indexOf(x.toLowerCase()));
+}
+async function prioritize(items,topic,model,k){
+  const tokens=words(topic);
+  const scored=items.map((s,i)=>({i,n:[...tokens].filter(w=>hit(s,w)).length}));
+  const direct=(k===items.length&&model?[]:scored).filter(x=>x.n>0).sort((a,b)=>b.n-a.n).map(x=>x.i);
+  let ids=direct;
+  if(model&&items.length<=9){
+    const ranked=await model(topic,items.map(x=>plain(x).slice(0,240)),items.length);
+    const order=ranked.split(",").map(x=>Number(x)-1);
+    if(order.length!==items.length||new Set(order).size!==items.length||order.some(i=>!Number.isInteger(i)||!items[i]))fail("Invalid model selection. No changes made.");
+    ids=[...order.filter(i=>direct.includes(i)),...order.filter(i=>!direct.includes(i))];
+  }
+  if(ids.length<k)fail("I couldn’t match enough bullets. Name a topic already in the list or enable Browser AI.");
+  return ids.slice(0,k);
+}
+function entryFor(groups,cmd,selected){
+  if(selected)return groups.filter(g=>g.label===selected).length===1&&groups.find(g=>g.label===selected)||fail("That list changed. Select it again.");
+  if(groups.length===1&&/^(?:remove|delete|move|keep|reduce|cut|shorten) (?:the )?(?:bullet|first|second|third|last|to|only|\d)/i.test(cmd))return groups[0];
+  return identify(groups,cmd);
+}
+async function step(raw,cmd,ctx){
+  const {profile,model,verify,selected}=ctx;
+  const groups=lists(raw),entries=blocks(raw);
+  const projects=entries.filter(x=>x.type==="project");
+  const saved=()=>profile()||fail("Import your master profile in Tailor resume first.");
+  const clean=cmd.replace(/^(?:(?:can|could|would) you |please |just )+/i,"").replace(/[.?!]+$/,"").trim();
+  let s=amount(clean.toLowerCase().replaceAll("’","'")).replace(/\b(bullet points?|pointers?)\b/g,"bullets")
+    .replace(/^(?:i want (?:you to )?|i'd like (?:you to )?|let's |could we )/,"")
+    .replace(/^(?:bump|push) /,"move ").replace(/^get rid of /,"remove ")
+    .replace(/^bring (.+) down to /,"reduce $1 to ").replace(/^make (.+?) (?:stand out|more prominent)$/,"prioritize $1")
+    .replace(/^(.+?) should (?:come|be) (first|last)$/,"put $1 $2")
+    .replace(/^(?:just )?(\d+) bullets (?:for|per) (?:each |every )?project$/,"limit every project to $1 bullets")
+    .replace(/^(.+?) (?:should have|needs|down to) (?:only )?(\d+) bullets$/,"reduce $1 to $2 bullets")
+    .replace(/^(?:only )?(\d+) bullets (?:for|in|under) (.+)$/,"reduce $2 to $1 bullets")
+    .replace(/\b(?:while |and )?(?:keeping|preserving|without changing) (?:my |the )?(?:same |current |existing )?(?:format|formatting|layout|template|style).*$/,"").trim();
+  if(!s||/\b(?:raise|increase|inflate|exaggerate|falsify|pretend|fictitious|lie|add|create|insert|claim)\b/.test(s))fail("I can only reuse evidence. Add verified new details to your master profile first.");
+  if(/\b(?:don't|never|do not|except|unless|instead of|fake|invent|pretend|fabricate|make up)\b/.test(s))fail("Describe only the change you want. I won’t guess exclusions or invent details.");
+  let m;
+  if((m=clean.match(/^replace\s+["“]([^"”]+)["”]\s+with\s+["“]([^"”]+)["”]$/i))){
+    const [,a,b]=m,start=raw.indexOf(a);
+    if(!groups.some(g=>g.start<=start&&start+a.length<=g.end)||start!==raw.lastIndexOf(a)||a===b||
+      !/^[a-zA-Z ,.-]+$/.test(a+b)||!(tighten(a)===b||a.toLowerCase()===b.toLowerCase()))
+      fail("Only unique, factual wording changes are supported here. Make new factual corrections in the editor or update your profile.");
+    if(/[\\{]/.test(raw[start-1]||"")||/\w/.test(raw[start-1]||"")||/\w/.test(raw[start+a.length]||"")||/\\(?:href|url)\{[^{}]*$/.test(raw.slice(0,start)))fail("Only whole words outside LaTeX commands can be edited.");
+    return raw.replace(a,b);
+  }
+  if((m=clean.match(/^(?:replace|swap|substitute|switch)\s+(.+?)\s+(?:with|for|to)\s+(.+)$/i))){
+    const old=identify(projects,m[1],true);
+    const pool=saved().projects.map(p=>({p,label:p.name+" "+lists(p.source)[0]?.label+" "+lists(p.case)[0]?.label}));
+    const {p}=identify(pool,m[2],true);
+    const text=(old.text.includes("[Case study]")?p.case:p.source).trim();
+    const b=blocks(text);
+    if(b.length!==1||b[0].text!==text||b[0].type!=="project"||projects.some(x=>x!==old&&[p.source,p.case].some(t=>lists(t)[0]?.label===x.label)))
+      fail("That project is already present or has an incompatible structure.");
+    return splice(raw,old.start,old.end,text);
+  }
+  if((m=s.match(/^(?:hide|remove|omit|show|restore|include|bring back)\s+(?:my |the )?(cgpa|grades|school marks|cgpa and school marks|marks and cgpa|education marks|marks)$/))){
+    const show=/^(show|restore|include|bring)/.test(s);
+    const a=raw.indexOf("\\section*{EDUCATION}"),b=raw.indexOf("\\section*{EXPERIENCE}");
+    if(a<0||b<=a)fail("I couldn’t find Folio’s education section.");
+    let ed=raw.slice(a,b);
+    const ref=show?saved().tracks[0].head.split("\\section*{EDUCATION}")[1]?.split("\\section*{EXPERIENCE}")[0]||"":"";
+    const gpa=/ --- CGPA: [\d.]+\/10/,marks=/^\{\\small Class XII:[^\n]+\}$/m;
+    if(!/^(school marks|marks)$/.test(m[1])){
+      if(!show)ed=ed.replace(gpa,"");
+      else if(!gpa.test(ed)&&gpa.test(ref))ed=ed.replace(/(\\resumeSubheading\{[^{}]*\}\{[^{}]*\}\{[^{}]*)\}/,(_,x)=>x+ref.match(gpa)[0]+"}");
+    }
+    if(m[1]!=="cgpa"){
+      if(!show)ed=ed.replace(marks,"");
+      else if(!marks.test(ed)&&marks.test(ref))ed=ed.trimEnd()+"\n\n"+ref.match(marks)[0]+"\n";
+    }
+    return splice(raw,a,b,ed);
+  }
+  if((m=s.match(/^(?:move|put|bring|place|promote|lead with|start with)\s+(.+?)(?:\s+(?:to |at )?(?:the )?(top|first|last|bottom)(?: of (?:my |the )?(?:projects|experience))?|\s+(before|after|above|below)\s+(.+))?$/))&&!/\b(?:bullet|point|item)s?\b/.test(s)){
+    if(!m[2]&&!m[3]&&!/^(lead|start)/.test(s))fail("Specify first, last, before or after.");
+    const old=identify(entries,m[1],true);
+    const same=entries.filter(x=>x.type===old.type);
+    const rest=same.filter(x=>x!==old);
+    const to=m[3]?rest.indexOf(identify(rest,m[4],true))+Number(/after|below/.test(m[3])):/bottom|last/.test(m[2])?rest.length:0;
+    rest.splice(to,0,old);
+    return swapOrder(raw,same,rest);
+  }
+  if((m=s.match(/(?:each|every|all(?: the)?)\s+(project|experience|internship)s?\b/))&&/\b(?:limit|reduce|trim|keep|shorten|cut|cap|give|make|use)\b/.test(s)){
+    const k=Number(s.match(/\b(\d+)\s*(?:bullets?|points?)\b/)?.[1]||s.match(/(?:to|at)\s+(\d+)$/)?.[1]);
+    if(!k||k>9)fail("Specify a limit such as two bullets per project.");
+    const targets=entries.filter(e=>e.type===(m[1]==="project"?"project":"experience"));
+    return targets.reduceRight((v,e)=>{const g=groups.find(x=>x.start>=e.start&&x.end<=e.end);
+      return g.items.length>k?splice(v,g.start,g.end,g.items.slice(0,k).join("\n")):v},raw);
+  }
+  if(/^(?:tighten|shorten|condense|simplify|make .*?(?:concise|shorter|less wordy)|cut filler)/.test(s)&&!/\d/.test(s)){
+    if(/\b(profile|summary)\b/.test(s)){
+      return raw.replace(/(\\section\*\{PROFILE\}\s*)([^\\\n]+)(?=\s*\\section)/,(_,h,x)=>h+tighten(x));
+    }
+    const targets=/^(?:tighten|shorten|simplify|condense|make) (?:my |the )?(?:entire |whole |all )?(?:resume|cv|bullets)(?: more concise| shorter| less wordy)?$/.test(s)?groups:[entryFor(groups,s,selected)];
+    return targets.reduceRight((v,g)=>splice(v,g.start,g.end,tighten(v.slice(g.start,g.end))),raw);
+  }
+  if((m=s.match(/^(?:highlight|emphasi[sz]e|focus on|prioriti[sz]e|bring out|stress|put more focus on|give more weight to)\s+(.+)$/))){
+    const split=m[1].split(/\s+(?:in|for|within|across)\s+(?:the |my )?/),topic=split[0];
+    if(!words(topic).size)fail("Name a skill or topic.");
+    if(selected||split[1]&&!/^(?:resume|cv|projects|whole resume|entire resume)$/.test(split[1])){
+      const g=entryFor(groups,split[1]||"",selected);
+      const [i]=await prioritize(g.items,topic,model,1);
+      return splice(raw,g.start,g.end,shift(g.items,i,0).join("\n"));
+    }
+    if(!projects.length)fail("Choose a bullet list to focus on.");
+    const [i]=await prioritize(projects.map(p=>p.label+" "+p.items.join(" ")),topic,model,1);
+    let out=swapOrder(raw,projects,shift(projects,i,0));
+    for(const p of blocks(out).reverse()){
+      if(p.type!=="project")continue;
+      const g=lists(out).find(x=>x.start>=p.start&&x.end<=p.end);
+      const scores=g.items.map(x=>[...words(topic)].filter(t=>hit(x,t)).length);
+      const first=scores.indexOf(Math.max(...scores));
+      if(first>0)out=splice(out,g.start,g.end,shift(g.items,first,0).join("\n"));
+    }
+    return out;
+  }
+  if((m=s.match(/^(?:update|tailor|rewrite|change|adapt|customize|retarget|rework|adjust|align|optimize)\s+(?:only )?(?:my |the )?(profile|summary|skills|projects|experience)(?: section)?\s+(?:for|to|toward|towards|with)\s+(.+)$/))){
+    const key=m[1]==="summary"?"PROFILE":m[1].toUpperCase();
+    const plan=rank(saved(),m[2]);
+    if(!plan)fail("I couldn’t match the requested role to a saved career track.");
+    const mark="\\section*{"+key+"}";
+    function section(t){
+      const pos=t.indexOf(mark);
+      if(pos<0||pos!==t.lastIndexOf(mark))fail("Use a Folio resume with a single "+key+" section.");
+      const a=pos+mark.length,n=t.slice(a).search(/\\(?:section\*?\{|end\{document\})/);
+      if(n<0)fail("Missing section boundary.");
+      return [a,a+n];
+    }
+    const [a,b]=section(raw);
+    for(const draft of candidates(plan.track,plan.ranked,false)){
+      const [x,y]=section(draft.source);
+      const body=draft.source.slice(x,y);
+      const heading=key==="PROJECTS"?/\\resumeProject\{/g:key==="EXPERIENCE"?/\\resumeSubheading\{/g:null;
+      if(heading&&(body.match(heading)||[]).length!==(raw.slice(a,b).match(heading)||[]).length)
+        fail("That role changes the project and experience counts. Tailor the whole resume instead.");
+      const next=splice(raw,a,b,body);
+      try{await verify(next);return next}catch(e){if(!/overflow/i.test(e.message)||key!=="PROJECTS")throw e}
+    }
+    fail("The updated section would overflow one page.");
+  }
+  if((m=s.match(/^(?:make|give) (?:my |the |this )?(?:resume|cv|it) (?:a |more )?(.+?)[ -](?:focused|oriented|focus)$/))){
+    const roleName=({"product":"product analyst","analytics":"data analyst","data":"data analyst","mechanical":"mechanical design engineer","business":"business analyst","growth":"growth analyst"})[m[1]]||m[1];
+    s="tailor resume for "+roleName;
+  }
+  const role=targetRole(s.replace(/^(?:adapt|rewrite|turn|transform|update|customize|customise|rework|optimi[sz]e|reshape|position)\s+(?:my |this |the )?(?:resume|cv|it|this)\s+/,"tailor resume "));
+  if(role&&!/\b(?:bullet|project|skills|experience|summary|profile|education|cgpa)\b/.test(s.split(/\s+(?:for|to|as|into|towards?)\s+/)[0])&&/^(?:change|convert|adapt|make|rewrite|tailor|retarget|switch|turn|transform|update|customize|customise|rework|optimi[sz]e|reshape|position)\b/.test(s)&&
+      /\b(?:for|to|as|into|towards?)\b/.test(s)&&!/\b(?:bullet|skill|project|experience|summary|profile|education|salary|years|cgpa|add|claim|include)\b/i.test(role)){
+    const pick=model?choices=>model(role,choices,1):null;
+    return (await retarget(raw,saved(),role,pick,verify)).source;
+  }
+  if(model&&/\b(?:sort|reorder|rank|arrange|organize|organise|showcase|spotlight|emphasize|frontload|surface|rearrange)\b/.test(s)){
+    if(/\bprojects\b/.test(s)&&projects.length>1){
+      const order=await prioritize(projects.map(p=>p.label+" "+p.items.join(" ")),s,model,projects.length);
+      return swapOrder(raw,projects,order.map(i=>projects[i]));
+    }
+    const g=entryFor(groups,s,selected);
+    const order=await prioritize(g.items,s,model,g.items.length);
+    return splice(raw,g.start,g.end,order.map(i=>g.items[i]).join("\n"));
+  }
+  if(!/^(?:reduce|trim|cut|keep|retain|shorten|limit|lessen|remove|delete|drop|move|put|promote|bring|place|make|give|cap)\b/.test(s))
+    fail("I can’t safely map that request to existing evidence. Try naming a project and a specific change.");
+  const g=entryFor(groups,s,selected);
+  if(/\\(?:begin|end|section|input|include|def|newcommand)\b/.test(raw.slice(g.start,g.end)))fail("Nested or custom lists need a manual edit.");
+  let items;
+  if((m=s.match(/\b(?:bullet|point|item)s?\s+(?:that (?:mention|mentions|cover|covers)|about|on|related to|focused on|for|mentioning|with)\s+(.+?)\s*(?:(?:to |at )(?:the )?(?:top|bottom|first|last))?$/))){
+    const k=Number(s.match(/\b(\d+)\s+(?:best |strongest )?(?:bullet|point|item)s?/)?.[1]||1);
+    if(!k||k>g.items.length)fail("Invalid bullet count.");
+    const ids=await prioritize(g.items,m[1],model,k);
+    const kept=g.items.filter((_,i)=>!ids.includes(i)),chosen=ids.map(i=>g.items[i]);
+    if(/^(?:keep|retain)/.test(s))items=chosen;
+    else if(/^(?:remove|delete|drop)/.test(s))items=kept;
+    else if(/^(?:move|put|promote|bring|place)/.test(s))items=/\b(last|bottom)$/.test(s)?kept.concat(chosen):chosen.concat(kept);
+    else fail("Specify keep, move or remove.");
+  }else{
+    if(/^(?:remove|delete|drop)\b/.test(s)&&/\b\d+ (bullets|points|items)\b/.test(s))fail("Name the bullet to remove, or say how many to keep.");
+    if(/\b(?:about|mentioning|related to|focused on|containing|best|strongest)\b/.test(s))fail("Use ‘keep the best bullet about SQL’ with a list selected.");
+    items=editList(g,s.replace(/^(?:bring|place)/,"move").replace(/\b(?:cap|give|make)\b/,"limit"));
+  }
+  if(!items.length)fail("That would empty the list.");
+  return splice(raw,g.start,g.end,items.join("\n"));
+}
+export async function planEdits(raw,request,ctx){
+  const commands=request.trim().split(/(?:[;\n]+|,\s*(?:and |then )?(?=(?:move|put|keep|reduce|remove|hide|restore|swap|replace|shorten|focus|prioritize)\b)|\s+(?:and then|then|and)\s+(?=(?:please |move|put|keep|reduce|trim|remove|hide|restore|swap|replace|shorten|focus|prioritize|give|limit|show|drop|highlight|bring|make|add|change|include|delete|increase|rewrite|set)\b))/i).map(x=>x.trim()).filter(Boolean);
+  if(!commands.length||commands.length>6)fail("Describe one to six edits, one per line.");
+  let source=raw;
+  for(const cmd of commands){
+    const next=await step(source,cmd,ctx);
+    if(next===source)fail("No safe change found for “"+cmd.slice(0,90)+"”. Check the current wording or name a different target.");
+    source=next;
+  }
+  if(raw===source)fail("These edits cancel each other out.");
+  const a=raw.split("\n"),b=source.split("\n");
+  let i=0,j=0;
+  while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+  while(j<a.length-i&&j<b.length-i&&a[a.length-1-j]===b[b.length-1-j])j++;
+  const start=a.slice(0,i).join("\n").length+Number(i>0);
+  const end=raw.length-(j?a.slice(-j).join("\n").length+1:0);
+  const after=b.slice(i,b.length-j).join("\n");
+  if(splice(raw,start,end,after)!==source)return {source,start:0,end:raw.length,after:source,commands};
+  return {source,start,end,after,commands};
+}
