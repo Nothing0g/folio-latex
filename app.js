@@ -1,6 +1,6 @@
 import { parseProfile, rank, candidates, fits } from "./tailor.js?v=3";
 import { decision, refine } from "./local-ai.js?v=1";
-import { openOutreach, remember, badge } from "./outreach.js?v=3";
+import { openOutreach, remember, badge } from "./outreach.js?v=4";
 import { githubSync } from "./sync.js";
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";

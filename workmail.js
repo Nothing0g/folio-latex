@@ -10,6 +10,61 @@ const reason={
   webmail:"Personal mailbox. Use a work email.",
   accept_all:"Catch-all domain. This mailbox is unconfirmed."
 };
+export function balanceText(data){
+  if(data.error)return data.error;
+  if(data.connected===false)return "Connect Hunter to see credits";
+  const amount=Number.isFinite(data.remaining)
+    ? data.remaining+(Number.isFinite(data.total)?" / "+data.total:"")+" credits left"
+    : "Balance unavailable";
+  const date=new Date(data.reset+"T00:00:00Z");
+  const valid=Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===data.reset;
+  return amount+" · "+(valid?"Resets "+date.toLocaleDateString("en-GB",{
+    day:"numeric",month:"short",year:"numeric",timeZone:"UTC"
+  }):"Reset date unavailable");
+}
+let pending, last, updated=0;
+async function loadBalance(force=false){
+  if(force)updated=0;
+  if(!force && last && Date.now()-updated<30000)return last;
+  if(!pending){
+    pending=fetch(base+"/lookup",{method:"POST",headers:{"Content-Type":"application/json"},
+      credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000),
+      body:JSON.stringify({action:"hunter_status",balance:true})})
+      .then(r=>r.json()).then(data=>{
+        last=data;
+        if(data.connected)updated=Date.now();
+        return data;
+      }).catch(()=>({error:"Start Folio Web Lookup to see credits"}))
+      .finally(()=>{pending=null;});
+  }
+  return pending;
+}
+export function creditCounter(){
+  const row=document.createElement("div"),label=document.createElement("span");
+  const button=document.createElement("button");
+  row.className="h-balance";
+  label.setAttribute("role","status");
+  label.textContent="Checking Hunter credits…";
+  button.type="button";button.textContent="Refresh";
+  button.setAttribute("aria-label","Refresh Hunter credits");
+  row.append(label,button);
+  async function update(force){
+    button.disabled=true;
+    const data=await loadBalance(force);
+    label.textContent=balanceText(data);
+    row.classList.toggle("h-empty",data.remaining===0);
+    button.disabled=false;
+  }
+  button.onclick=()=>update(true);
+  update(false);
+  return row;
+}
+async function afterLookup(){
+  if(pending)await pending;
+  updated=0;
+  const buttons=document.querySelectorAll(".h-balance button");
+  for(const button of buttons)button.onclick();
+}
 export function settingsLink(){
   const a=document.createElement("a");
   a.textContent="Hunter setup ↗";
@@ -68,7 +123,7 @@ export function mailAction(get,onResult){
       }else throw Error();
     }catch{
       if(start===snapshot)status.textContent="Start Folio Web Lookup on your desktop, then retry.";
-    }finally{running=false;refresh();}
+    }finally{running=false;refresh();void afterLookup();}
   };
   refresh();
   return {control,refresh};

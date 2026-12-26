@@ -1,4 +1,4 @@
-import {mailAction,settingsLink} from "./workmail.js?v=1";
+import {mailAction,settingsLink,creditCounter} from "./workmail.js?v=2";
 // Contact discovery is opt-in. Send search fields only, never a resume or tracker.
 const make=(tag,text="",cls="")=>{
   const el=document.createElement(tag);
@@ -31,6 +31,7 @@ export function peoplePanel(page,state,from,check,compose){
   page.append(panel);
   const service=make("div","","h-service");
   service.append(make("small","Hunter Free · Find sends one name, employer and profile handle to Hunter. Verify sends only the address. Up to 1 credit to find or ½ to verify."),settingsLink());
+  service.append(creditCounter());
   panel.querySelector(".f-sub").after(service);
   const $=s=>panel.querySelector(s),form=$("form"), go=$("form button");
   const target=form.elements.target,role=form.elements.title,location=form.elements.location,applied=$("[data-applied]");
