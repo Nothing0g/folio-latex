@@ -412,6 +412,18 @@ export function githubSync(host) {
     if (!document.hidden) run();
   }, 45000);
   return {
+    async savedPdf(q) {
+      const s=session, cloud=q.cloud;
+      if(!s?.ready || !cloud?.pdf || cloud.content!==cloud.pdf || !/^[a-z0-9-]+$/.test(cloud.id))return;
+      const path="pdf/"+cloud.id+".pdf";
+      const sha=JSON.parse(cloud.stamp).find(([k])=>k===path)?.[1];
+      if(!/^[a-f0-9]{40}$/.test(sha)|| (await describe(q)).content!==cloud.content)return;
+      const file=await s.request("/git/blobs/"+sha);
+      if(file.encoding!=="base64"||file.size>32000000)throw Error("Unable to copy a GitHub PDF.");
+      if(q.cloud===cloud&&session===s&&(await describe(q)).content===cloud.content)
+        return Uint8Array.from(atob(file.content),c=>c.charCodeAt(0));
+    },
+    busy:()=>running,
     connect,
     disconnect,
     schedule,

@@ -18,6 +18,7 @@ for (let f of [
   "messages.js",
   "engine.js",
   "sync.js",
+  "drive.js",
   "index.html",
   "style.css",
   "resume.tex",

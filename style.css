@@ -940,6 +940,10 @@ kbd {
 #deskSync[data-kind="ok"] svg {
   color: #199f72;
 }
+#deskBar #googleSync {display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:20px;padding:7px 12px;white-space:nowrap;color:var(--ink)}
+#deskBar #googleSync[data-kind="error"] {border-color:#d26957}
+#deskBar #googleSync[data-kind="ok"] {background:var(--soft)}
+@media(max-width:1050px){#googleSync span{display:none}#deskBar #googleSync{padding:7px}#query{min-width:0}}
 #deskSync[data-kind="error"] svg {
   color: #d64f55;
 }
