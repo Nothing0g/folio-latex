@@ -46,9 +46,16 @@ export function editList(group,request,answer=""){
   return a;
 }
 export function facts(source,jd){
-  return lists(source).filter(g=>!/skills|achievements|coursework|education/i.test(g.label)).flatMap(g=>g.items.map(x=>({label:g.label.replace(/ --- /g," – "),text:plain(x.replace(/^\s*\\item\s*/,""))})))
+  const tracks=[
+    [/\b(analyst|analytics|business intelligence|data scien\w*|data engineer|machine learning)\b/i,/\b(sql|python|reports?|analytics|dashboards?|metrics?|data|excel|power bi|forecast\w*|sales|revenue|customers?|insights?|trends?|kpis?|regression|predictions?|datasets?|tableau|pandas|queries|etl)\b/i],
+    [/\b(mechanical|piping|cae|cad|design engineer)\b/i,/\b(cad|cae|fea|ansys|mechanical|design\w*|simulation|stress|piping|autocad|solidworks|turbine|thermal|manufactur\w*|maintenance|loads?|torque|nx)\b/i]
+  ];
+  const topic=tracks.find(([role])=>role.test(jd.slice(0,100)))?.[1];
+  const all=lists(source).filter(g=>!/skills|achievements|coursework|education/i.test(g.label)).flatMap(g=>g.items.map(x=>({label:g.label.replace(/ --- /g," – "),text:plain(x.replace(/^\s*\\item\s*/,""))})))
     .filter(x=>x.text.length>20&&!x.text.includes("\\")&&x.text.length<450)
     .sort((a,b)=>overlap(b.text+" "+b.label,jd)-overlap(a.text+" "+a.label,jd));
+  const relevant=topic?all.filter(x=>topic.test(x.text+" "+x.label)):[];
+  return relevant.length?relevant:all;
 }
 export function letter({name,role,company,jd,proof,answer="",interest=""}){
   const indices=answer.match(/\d+/g)?.map(Number)||[];

@@ -40,3 +40,8 @@ test("phone uses no loopback or reader by default",async t=>{
  await assert.rejects(jobLookup({url:"http://localhost/"},{reader:true}));
  assert.equal((await jobLookup({company:"Example",title:"Engineer"})).title,"Engineer");
 });
+test("role evidence excludes unrelated work before ranking",()=>{
+ const sample=block.replace("\\end{itemize}","\\item Designed a CAD wheel for a student team.\n\\end{itemize}").replace("Analytics Project","Project").replace("Python","").replace("forecasts","sales forecasts");
+ assert.equal(facts(sample,"Data Analyst").some(x=>x.text.includes("wheel")),false);
+ assert.equal(facts(sample,"Mechanical Engineer").length,1);
+});

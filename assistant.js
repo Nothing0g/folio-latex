@@ -1,6 +1,6 @@
 import {parseProfile,rank} from "./tailor.js?v=3";
 import {jobLookup} from "./job-link.js";
-import {lists,plain,editList,targetList,facts,letter,tex} from "./writing.js?v=2";
+import {lists,plain,editList,targetList,facts,letter,tex} from "./writing.js?v=3";
 const el=(tag,text="",cls="")=>{const a=document.createElement(tag);a.textContent=text;a.className=cls;return a};
 const input=(hint,tag="input")=>{const x=el(tag);x.placeholder=hint;x.setAttribute("aria-label",hint);return x};
 function check(text,value=false){
