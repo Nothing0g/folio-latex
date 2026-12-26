@@ -1,7 +1,7 @@
 import {parseProfile} from "./tailor.js?v=2";
 import {kinds, channels, states, day, nextDue, due, emailOK, checkContact, evidence, message, mailFile, clean, contacts} from "./messages.js?v=2";
-import {peoplePanel,sourceLink} from "./people.js?v=2";
-import {mailAction,settingsLink,resultLabel} from "./workmail.js?v=1";
+import {peoplePanel,sourceLink} from "./people.js?v=3";
+import {mailAction,settingsLink,resultLabel,creditCounter} from "./workmail.js?v=2";
 
 const by = (el,s)=>el.querySelector(s);
 const make = (tag,text,cls="")=>{
@@ -330,6 +330,7 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
     const workmail=$(".h-composer");
     if(!step && !locked){
       workmail.append(hunter.control,settingsLink(),make("small","Hunter Free · Send name, employer and profile handle to find (1 credit), or email to verify (½ credit)."));
+      workmail.append(creditCounter());
     }else if(r.mailResult)workmail.append(make("small",resultLabel(r.mailResult)));
     else workmail.hidden=true;
     const help=$("[data-help]");

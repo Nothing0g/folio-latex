@@ -122,6 +122,13 @@ dialog:has(.reach) h2 { letter-spacing:-.6px; font-size:22px; }
 }
 .reach .h-service, .reach .h-composer { display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--soft); padding:8px 12px; border-radius:10px; font-size:12px; margin-top:10px; }
 .reach .h-service a, .reach .h-composer a {flex:none; white-space:nowrap;}
+.reach .h-service {flex-wrap:wrap}
+.reach .h-service small {flex:1 1 260px}
+.reach .h-balance {flex:1 0 100%; display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; border-top:1px solid var(--edge); padding-top:5px; font-weight:560; font-variant-numeric:tabular-nums;}
+.reach .h-balance span {flex:1 1 190px; overflow-wrap:anywhere}
+#body .reach .h-balance button {background:none; border:0; color:var(--accent); padding:4px; min-height:26px; font-size:12px}
+#body .reach .h-balance button:hover {text-decoration:underline}
+.reach .h-empty span {font-weight:700}
 .reach .h-composer { margin:0; flex-wrap:wrap; gap:4px 8px; padding:7px 10px; }
 .reach .h-action {display:flex; flex-wrap:wrap; align-items:center; gap:5px 9px; }
 #body .reach .h-action .h-button {border:1px solid var(--edge); color:var(--accent); min-height:30px; padding:5px 10px; background:var(--bg); }
