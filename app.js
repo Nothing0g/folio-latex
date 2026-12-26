@@ -1,10 +1,10 @@
-import { parseProfile, rank, candidates, fits } from "./tailor.js?v=3";
+import { parseProfile, rank, candidates, fits } from "./tailor.js?v=4";
 import { decision, refine } from "./local-ai.js?v=1";
-import { cover, edit, lookupOptions } from "./assistant.js?v=3";
+import { cover, edit, lookupOptions } from "./assistant.js?v=4";
 import { jobLookup } from "./job-link.js";
 import { openOutreach, remember, badge } from "./outreach.js?v=5";
 import { githubSync } from "./sync.js?v=drive1";
-import { googleWorkspace, extras, snapshot as driveSnapshot } from "./drive.js?v=1";
+import { googleWorkspace, extras, snapshot as driveSnapshot } from "./drive.js?v=2";
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";
 pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.mjs";
