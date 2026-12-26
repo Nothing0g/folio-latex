@@ -54,7 +54,7 @@ export function letter({name,role,company,jd,proof,answer="",interest=""}){
   const indices=answer.match(/\d+/g)?.map(Number)||[];
   const first=proof[indices[0]-1]||proof[0];
   const second=proof[indices[1]-1];
-  const other=second&&second.label!==first.label?second:proof.find(x=>x.label!==first.label)||proof[1];
+  const other=second&&second.label!==first.label?second:proof.find(x=>x.label!==first.label)||second||proof.find(x=>x!==first);
   const position=role?"the "+role+" role":"an opportunity";
   const where=company?" at "+company.replace(/\.$/,""):" on your team";
   const story=p=>{
