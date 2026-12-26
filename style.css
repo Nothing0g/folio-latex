@@ -1423,6 +1423,22 @@ h2 {
 
 #start .sectionHead { flex-wrap: wrap; }
 #tailorTop { margin-left:auto; color:var(--accent); background:var(--tint); font-size:13px; }
+#coverTop,#projectTailor {color:var(--accent);background:var(--tint);font-size:13px;gap:6px}
+#body .assistCheck {display:flex;align-items:center;gap:9px;font-size:13px;line-height:1.4}
+#body .assistCheck input {width:16px;height:16px;flex:none;accent-color:var(--accent)}
+#body .assistAI {padding:12px;border-radius:12px;background:var(--soft)}
+#body .assistAI small {display:block;margin-top:5px}
+.assistFields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#body .assistFields>* {min-width:0}
+#body .assistFeedback:empty {display:none}
+#body .assistFeedback {color:var(--accent)}
+#body .assistLetter {min-height:270px;line-height:1.6}
+.assistPreview {display:grid;gap:6px;grid-template-columns:100%}
+.assistPreview pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55;background:var(--soft);margin:0;padding:12px;border-radius:9px}
+.assistPreview pre:last-child {background:var(--tint)}
+#body [hidden] {display:none!important}
+@media(max-width:950px){#projectTailor span{display:none}#projectTailor{padding:5px}#start .sectionHead h2{width:100%}#tailorTop{margin-left:0}}
+@media(max-width:500px){.assistFields{grid-template-columns:1fr}#start .sectionHead{gap:5px}#start .sectionHead button{font-size:12px;padding:7px}#start .sectionHead button svg{display:none}}
 #start #importTop { margin-left:0; }
 .matchSummary { background:var(--tint); border-radius:10px; padding:12px; font-size:13px; line-height:1.65; }
 .matchSummary b { color:var(--accent); }
