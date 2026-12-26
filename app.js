@@ -1,6 +1,6 @@
 import { parseProfile, rank, candidates, fits } from "./tailor.js?v=3";
 import { decision, refine } from "./local-ai.js?v=1";
-import { cover, edit, lookupOptions } from "./assistant.js?v=2";
+import { cover, edit, lookupOptions } from "./assistant.js?v=3";
 import { jobLookup } from "./job-link.js";
 import { openOutreach, remember, badge } from "./outreach.js?v=5";
 import { githubSync } from "./sync.js?v=drive1";
