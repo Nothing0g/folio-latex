@@ -1,7 +1,8 @@
 import { parseProfile, rank, candidates, fits } from "./tailor.js?v=3";
 import { decision, refine } from "./local-ai.js?v=1";
-import { openOutreach, remember, badge } from "./outreach.js?v=4";
-import { githubSync } from "./sync.js";
+import { openOutreach, remember, badge } from "./outreach.js?v=5";
+import { githubSync } from "./sync.js?v=drive1";
+import { googleWorkspace, extras, snapshot as driveSnapshot } from "./drive.js?v=1";
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";
 pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.mjs";
@@ -67,7 +68,7 @@ function ask(title, value, fn) {
 }
 function remove(title, fn) {
   show(title);
-  note("This will remove it from this browser.");
+  note("This removes it from your workspace and any connected Google copy.");
   primary("Delete", () => {
     dlg.close();
     fn();
@@ -126,7 +127,8 @@ state ??= {
 };
 let p = state.projects[state.current];
 const latestPdf = new WeakMap();
-let sync;
+let sync,drive;
+for(const q of state.projects)if(q.savedPdf)latestPdf.set(q,q.savedPdf);
 function save(now = false, localOnly = false) {
   if (!localOnly) sync?.schedule();
   clearTimeout(saveTimer);
@@ -134,6 +136,7 @@ function save(now = false, localOnly = false) {
   s.textContent = "Saving…";
   function write() {
     saveTimer = null;
+    drive?.schedule();
     try {
       let tx = db.transaction("studio", "readwrite");
       tx.objectStore("studio").put(state, "state");
@@ -176,6 +179,7 @@ function changed() {
   p.modified = Date.now();
   queueExplorer();
   latestPdf.delete(p);
+  delete p.savedPdf;
   revision++;
   save();
   $("#download").disabled = true;
@@ -216,6 +220,7 @@ async function compile() {
       await doc.destroy();
       $("#download").disabled = true;
       latestPdf.delete(p);
+      delete p.savedPdf;
       throw Error("Tailored resumes must fit one page without overflow. Shorten the source before downloading.");
     }
     pdf?.destroy();
@@ -223,6 +228,8 @@ async function compile() {
     bytes = r.pdf;
     built = rev;
     latestPdf.set(p, bytes);
+    p.savedPdf=bytes;
+    save(false,true);
     sync?.schedule();
     $("#download").disabled = false;
     $("#loading").hidden = true;
@@ -520,6 +527,7 @@ function switchTo(index) {
 function create(q) {
   delete q.cloud;
   q.uid = crypto.randomUUID();
+  identify(q);
   q.modified = Date.now();
   q.folder = "";
   q.favorite = false;
@@ -961,17 +969,19 @@ function tailor() {
       const raw = await file.text();
       parseProfile(raw);
       localStorage.setItem(profileKey, raw);
+      drive?.schedule();
       tailor();
     } catch {
       message.textContent = "Could not save that file. Choose your Folio_Profile.json and allow site storage.";
     }
   };
   if (!profile) {
-    note("Select your trusted Folio_Profile.json once on this browser. It contains LaTeX and private contact details. The profile stays in this browser and is excluded from GitHub sync.");
+    note("Your profile includes LaTeX and contact details. Google workspace sync includes it when enabled. GitHub sync excludes it.");
     return;
   }
   action("Forget", () => {
     localStorage.removeItem(profileKey);
+    drive?.schedule();
     tailor();
   }, "", controls);
   const modes=el("div");
@@ -1308,7 +1318,7 @@ function settings() {
     }
   } else
     note(
-      "Stars, tags, Archive and Trash are stored in this browser. You can import multiple ZIP projects at once.",
+      "Google sync includes stars, tags, Archive and Trash. You can import multiple ZIP projects at once.",
     );
   action(
     "Auto-compile " + (state.auto ? "on" : "off"),
@@ -1510,6 +1520,7 @@ sync = githubSync({
   },
   replace(q, remote) {
     latestPdf.delete(q);
+    delete q.savedPdf;
     const open = q.file;
     Object.assign(q, remote, { versions: q.versions });
     if (typeof q.files[open] === "string") q.file = open;
@@ -1952,7 +1963,7 @@ function manageProject(q, inEditor = false) {
     action("Download source ZIP", () => exportZip(q), "download");
     if (state.projects.length > 1)
       action(
-        "Delete from this browser",
+        "Delete from workspace",
         () =>
           remove("Delete local project?", () => {
             if (q.cloud) (state.ignored ??= []).push(q.cloud.id);
@@ -1965,7 +1976,7 @@ function manageProject(q, inEditor = false) {
         "trash-2",
       );
     note(
-      "Trash is local to this browser. Copies in your private GitHub repository are kept.",
+      "Google sync includes Trash. Copies in your private GitHub repository are kept.",
     );
     return;
   }
@@ -2197,6 +2208,7 @@ window.addEventListener("online", () => {
 });
 function syncPanel() {
   show("Private GitHub sync");
+  if(onHome())action("Google workspace",googlePanel,"cloud");
   const msg = el("strong");
   msg.id = "connection";
   msg.textContent = syncMessage;
@@ -2206,7 +2218,7 @@ function syncPanel() {
     "Nothing0g / folio-resumes ↗",
   );
   note(
-    "Source files go to latex/ and successful PDFs to pdf/. All your edited projects sync while connected. The original sample stays local. Named snapshots and snippets stay in this browser.",
+    "GitHub stores source files in latex/ and compiled PDFs in pdf/. Google sync also includes versions, snippets, your profile and outreach.",
   );
   if (sync.connected()) {
     primary("Sync now", () => sync.run(true));
@@ -2312,5 +2324,76 @@ $("#saved").onclick = syncPanel;
 icons();
 apply();
 layout("split");
+function googlePanel(){
+  show("Google workspace");
+  const msg=el("strong");
+  msg.id="driveStatus";msg.setAttribute("role","status");msg.textContent=googleMessage;
+  box.append(msg);
+  note("Sync project files, PDFs, versions, master profile, saved job details and outreach history in Folio’s private Google Drive app folder. Tokens and Hunter keys stay off Drive.");
+  note("First time? Use the browser with your profile and wait for GitHub to finish syncing. On other devices, sign in with the same Google account. Only a GitHub-connected device updates GitHub.");
+  note("Use a trusted browser. Disconnecting stops sync and leaves local copies here. Wait for Google synced before switching devices.");
+  if(drive.connected()){
+    primary("Sync now",drive.run);
+    action("Disconnect Google",()=>{drive.disconnect();googlePanel()});
+  }else{
+    drive.prepare();
+    primary("Sign in with Google",drive.login);
+  }
+}
+let googleMessage="Connect Google to restore your workspace.";
+const googleButton=$("#googleSync");
+googleButton.onclick=googlePanel;
+const prefix=key+":";
+drive=googleWorkspace({
+  key,notice:toast,
+  status(message,kind){
+    googleMessage=message;
+    googleButton.title=message;googleButton.dataset.kind=kind;
+    $("#googleSync span").textContent=kind==="error"?"Google · Retry":kind==="pending"?"Google · Syncing":kind==="ok"?"Google synced":"Sign in with Google";
+    if($("#driveStatus")){
+      $("#driveStatus").textContent=message;
+      if(kind!=="pending"&&dlg.open)googlePanel();
+    }
+    if(kind==="error"&&!dlg.open)toast(message);
+  },
+  safe:()=>onHome()&&(!dlg.open||!!$("#driveStatus"))&&!sync.busy()&&!restoring,
+  read:()=>driveSnapshot(state,extras(prefix,localStorage)),
+  empty:()=>state.projects.length===1&&isDemo(p)&&!p.cloud&&!state.snippets.length&&!state.tags.length&&!Object.keys(extras(prefix,localStorage)).length,
+  confirm:()=>confirm("Start private Google Drive sync for "+state.projects.length+" projects, your saved profile, job details and outreach tracker? Future edits and deletions will sync while connected."),
+  async prepare(){
+    if(restoring||sync.busy()||(sync.connected()&&syncKind!=="ok"))
+      throw Error("Wait for GitHub to say Synced, then sign in again.");
+    for(const q of state.projects){
+      if(!q.cloud?.pdf||q.savedPdf)continue;
+      const bytes=await sync.savedPdf(q);
+      if(bytes){q.savedPdf=bytes;latestPdf.set(q,bytes)}
+    }
+    save(true,true);
+  },
+  async restore(data){
+    if(!db)throw Error("Allow browser storage before restoring.");
+    if(data.local["resume-profile"])parseProfile(data.local["resume-profile"]);
+    const before=extras(prefix,localStorage);
+    const next={...state,projects:data.projects,tags:data.tags,snippets:data.snippets,ignored:data.ignored,current:0};
+    for(const q of next.projects)q.file=q.entry;
+    function replace(values){
+      for(const k of Object.keys(extras(prefix,localStorage)))localStorage.removeItem(prefix+k);
+      for(const [k,v] of Object.entries(values))localStorage.setItem(prefix+k,v);
+    }
+    clearTimeout(saveTimer);saveTimer=null;
+    try{
+      replace(data.local);
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction("studio","readwrite");
+        tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+        tx.objectStore("studio").put(next,"state");
+      });
+    }catch(e){replace(before);throw e}
+    state=next;p=state.projects[0];
+    for(const q of state.projects)if(q.savedPdf)latestPdf.set(q,q.savedPdf);
+    selected.clear();badge(key);renderHome();sync.schedule();
+    toast("Restored "+state.projects.length+" projects from Google Drive");
+  }
+});
 initWorkspace();
 restoreConnection();

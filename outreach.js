@@ -32,7 +32,7 @@ export function badge(key){
   if(el){el.hidden=!n;el.textContent=n+" due";}
 }
 export function remember(key,uid,meta) {
-  try{localStorage.setItem(key+":target:"+uid,JSON.stringify(meta));}catch{}
+  try{localStorage.setItem(key+":target:"+uid,JSON.stringify(meta));window.dispatchEvent(new Event("folio-workspace-change"));}catch{}
 }
 function extractID(url) {
   try {
@@ -54,7 +54,7 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
   try{profile=parseProfile(localStorage.getItem(profileKey));}catch{}
   show("Outreach");
   const root=make("div","","reach");
-  root.innerHTML='<div class="r-bar"><div class="r-switch"><button data-compose>Compose</button><button data-people>Find people</button><button data-list>Tracker</button></div><small><i data-lucide="lock-keyhole"></i> Saved in this browser</small></div><div class="r-page"></div><div class="r-notice" role="status" aria-live="polite"></div>';
+  root.innerHTML='<div class="r-bar"><div class="r-switch"><button data-compose>Compose</button><button data-people>Find people</button><button data-list>Tracker</button></div><small><i data-lucide="lock-keyhole"></i> Local · optional Google sync</small></div><div class="r-page"></div><div class="r-notice" role="status" aria-live="polite"></div>';
   box.append(root);
   const $=s=>by(root,s), page=$(".r-page");
   const note=(s="",error=false)=>{
@@ -76,7 +76,7 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
     }
     try {
       const value={...r,modified:Date.now()};
-      localStorage.setItem(id,JSON.stringify(value));r.modified=value.modified;
+      localStorage.setItem(id,JSON.stringify(value));window.dispatchEvent(new Event("folio-workspace-change"));r.modified=value.modified;
       badge(key); $("[data-list]").textContent="Tracker · "+records(key).length;
       return true;
     }catch{note("Couldn’t save locally. Copy your draft or free browser storage.",true);return false;}
@@ -200,14 +200,14 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
     refreshTab(false);
     active=r;
     if(!profile){
-      page.innerHTML='<div class="r-empty"><strong>Connect your Folio profile</strong><p>Select your trusted Folio_Profile.json to match projects to each role. It stays in this browser.</p><input type="file" accept=".json" aria-label="Choose Folio profile"></div>';
+      page.innerHTML='<div class="r-empty"><strong>Connect your Folio profile</strong><p>Select your trusted Folio_Profile.json to match projects to each role. Google sync includes it when enabled.</p><input type="file" accept=".json" aria-label="Choose Folio profile"></div>';
       const picker=$("input");
       picker.onchange=async()=>{
         const file=picker.files[0]; if(!file)return;
         try{
           if(file.size>1500000)throw Error();
           const raw=await file.text(), parsed=parseProfile(raw);
-          localStorage.setItem(profileKey,raw);profile=parsed;
+          localStorage.setItem(profileKey,raw);window.dispatchEvent(new Event("folio-workspace-change"));profile=parsed;
           if(page.contains(picker))compose(r);
         }catch{note("Choose a valid Folio profile and allow site storage.",true);}
       };
@@ -428,8 +428,8 @@ export function openOutreach({key,show,box,profileKey,project,pdf,download,icons
       store(true);
     };
     $("[data-delete]").onclick=()=>{
-      if(!confirm("Delete this contact, saved messages and follow-up history from this browser?"))return;
-      localStorage.removeItem(recordKey(key)+r.id);active=null;badge(key);tracker();
+      if(!confirm("Delete this contact, saved messages and follow-up history from this workspace and any connected Google copy?"))return;
+      localStorage.removeItem(recordKey(key)+r.id);window.dispatchEvent(new Event("folio-workspace-change"));active=null;badge(key);tracker();
     };
     refresh();icons();
   }
