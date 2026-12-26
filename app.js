@@ -1,5 +1,7 @@
 import { parseProfile, rank, candidates, fits } from "./tailor.js?v=3";
 import { decision, refine } from "./local-ai.js?v=1";
+import { cover, edit, lookupOptions } from "./assistant.js";
+import { jobLookup } from "./job-link.js";
 import { openOutreach, remember, badge } from "./outreach.js?v=5";
 import { githubSync } from "./sync.js?v=drive1";
 import { googleWorkspace, extras, snapshot as driveSnapshot } from "./drive.js?v=1";
@@ -935,6 +937,33 @@ function snippets() {
   }
 }
 const profileKey = key + ":resume-profile";
+function assistantContext(initial){
+  return {show,box,dlg,projects:state.projects.filter(q=>!isDemo(q)),initial,profileKey,key,position:cm.indexFromPos(cm.getCursor()),
+    async verify(files,entry,engine,onePage){
+      if(busy)throw Error("Wait for the current compile to finish and retry.");
+      const result=await typeset(files,entry,engine);
+      if(!result.ok||!result.pdf)throw Error("The draft did not compile. No changes were made.");
+      const doc=await pdfjs.getDocument({data:result.pdf.slice(),isEvalSupported:false}).promise;
+      const valid=!onePage||fits(doc.numPages,String(result.log));
+      await doc.destroy();
+      if(!valid)throw Error("This draft overflows one page. Shorten it before saving.");
+    },
+    create(title,source){
+      let name=title,n=2;
+      while(state.projects.some(x=>x.name===name))name=title+" ("+(n++)+")";
+      create({...project(name,{"main.tex":source}),onePage:true});
+    },
+    apply(q,file,raw,c){
+      if(q!==p||file!==p.file||raw!==cm.getValue())throw Error("The file has changed. Preview again.");
+      snapshot("Before Tailor · "+new Date().toLocaleString());
+      dlg.close();
+      cm.replaceRange(c.after,cm.posFromIndex(c.start),cm.posFromIndex(c.end),"tailor");
+      toast("Applied · Undo or restore from version history");
+    }
+  };
+}
+$("#coverTop").onclick=()=>cover(assistantContext(null));
+$("#projectTailor").onclick=()=>edit(assistantContext(p));
 function outreach(){
   const project=onHome()?null:p;
   openOutreach({key,show,box,profileKey,project,download,icons,
@@ -1007,7 +1036,8 @@ function tailor() {
   grades.type="checkbox";
   label.append(grades," Include CGPA and school marks");
   const lookupNote=el("small");
-  lookupNote.textContent="Open Folio Web Lookup on your PC first. Only the URL or company and title go to the helper. Research queries go to public search engines.";
+  const lookupPrefs=lookupOptions();
+  lookupNote.textContent="Public links open directly where supported. Windows helper adds company research through public search engines.";
   const summary=el("div"),sources=el("details");
   sources.className="jobSources";
   sources.hidden=true;
@@ -1015,9 +1045,10 @@ function tailor() {
   const name=input("Project name (optional)",100);
   let mode=0, sourceText="", working=false;
   const tabs=["Paste JD","Job link","Title + company"].map((s,i)=>action(s,()=>switchMode(i),"",modes));
-  box.append(modes,link,title,company,lookupNote,field,sources,track,summary,label,name);
+  box.append(modes,link,title,company,lookupNote,lookupPrefs.desktop.label,lookupPrefs.reader.label,field,sources,track,summary,label,name);
   const aiLabel=el("label"), ai=el("input"),info=el("small"),skipAI=el("button");
-  ai.type="checkbox"; ai.checked=true;
+  ai.type="checkbox"; ai.checked=lookupPrefs.desktop.box.checked;
+  lookupPrefs.desktop.box.onchange=()=>{ai.checked=lookupPrefs.desktop.box.checked;refresh()};
   aiLabel.className="remember";
   aiLabel.append(ai," Tailor with local Qwen 4B + 9B");
   info.textContent="Uses Ollama through Folio Web Lookup. Only job text and selected evidence go to localhost. Standard matching takes over if unavailable.";
@@ -1034,6 +1065,8 @@ function tailor() {
     link.hidden=i!==1;
     title.hidden=company.hidden=i!==2;
     lookupNote.hidden=i===0;
+    lookupPrefs.desktop.label.hidden=i===0;
+    lookupPrefs.reader.label.hidden=i!==1;
     field.hidden=i!==0;
     sources.hidden=i!==0||!sources.childNodes.length;
     refresh();
@@ -1048,9 +1081,9 @@ function tailor() {
       switchMode(1);return;
     }
     if(mode){
-      go.textContent=mode===1?"Extract & create resume":"Research & create resume";
+      go.textContent=mode===1?"Extract & create resume":lookupPrefs.desktop.box.checked?"Research & create resume":"Match title & create resume";
       go.disabled=mode===1?!/^https:\/\/\S+$/i.test(link.value.trim()):!(title.value.trim()&&company.value.trim());
-      summary.textContent=mode===1?"Use a single job posting. Sign-in pages and job directories may need a pasted JD.":"Checks company context, related jobs at the company and comparable roles elsewhere. Results inform selection only.";
+      summary.textContent=mode===1?"Use a single job posting. Sign-in pages and job directories may need a pasted JD.":lookupPrefs.desktop.box.checked?"Checks company context and related roles. Falls back to the supplied title and company.":"Matches the supplied title and company directly without web research.";
       return;
     }
     go.textContent="Create one-page resume";
@@ -1088,16 +1121,7 @@ function tailor() {
   const active=()=>dlg.open&&box.contains(go);
   async function lookup() {
     const payload=mode===1?{url:link.value.trim()}:{title:title.value.trim(),company:company.value.trim()};
-    let data;
-    try {
-      const r=await fetch("http://127.0.0.1:8768/lookup",{
-        method:"POST",headers:{"Content-Type":"application/json"},credentials:"omit",referrerPolicy:"no-referrer",
-        body:JSON.stringify(payload),signal:AbortSignal.timeout(65000)
-      });
-      data=await r.json();
-    } catch {
-      throw Error("Lookup unavailable. Launch Folio Web Lookup from your desktop and allow local network access if prompted. You can also use Paste JD.");
-    }
+    const data=await jobLookup(payload,lookupPrefs.options());
     if(!active())return;
     if(!data.text||!Array.isArray(data.sources))throw Error(data.error||"Could not extract this job. Paste the JD instead.");
     field.value=sourceText=data.text;
