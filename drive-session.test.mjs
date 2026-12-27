@@ -19,7 +19,7 @@ function setup(){
    if(url.includes("one?"))return Response.json(file());
    return Response.json({files:env.version?[file()]:[]});
  };
- env.open=()=>googleWorkspace({key:"session-test",session,read:()=>env.workspace,confirm:()=>true,safe:()=>true,empty:()=>false,restore:async x=>env.workspace=x,status:(msg,k)=>{env.msg=msg;env.kind=k}});
+ env.open=renewal=>googleWorkspace({renewal,key:"session-test",session,read:()=>env.workspace,confirm:()=>true,safe:()=>true,empty:()=>false,restore:async x=>env.workspace=x,status:(msg,k)=>{env.msg=msg;env.kind=k}});
  return env;
 }
 async function start(t){
@@ -54,4 +54,18 @@ for(const side of ["google","local"])test("conflict archives both before explici
  assert.equal(e.workspace.projects[0].name,side==="google"?"Remote":"Here");
  assert.equal(e.writes,side==="google"?1:2);
  assert.ok([...e.records.values()].some(x=>x.local?.includes("Here")&&x.google.includes("Remote")));
+});
+test("automatic renewal survives reload after expiry without a login popup",async t=>{
+ const e=setup(),handle="a".repeat(64);let count=0,removed=false;
+ const grant={access_token:"fake-access",expires_in:3600};
+ const service={connect:async()=>({...grant,session:handle}),refresh:async h=>{assert.equal(h,handle);count++;return grant},remove:async()=>{removed=true}};
+ window.google.accounts.oauth2.initCodeClient=o=>({requestCode:()=>o.callback({code:"dummy"})});
+ const a=e.open(service);t.after(()=>a.disconnect());
+ a.login();
+ for(let i=0;i<100&&e.kind!=="ok";i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal((await e.session.load()).session,handle);
+ await e.session.save("fake-access",Date.now()-1,"one",()=>true,handle);
+ const b=e.open(service);t.after(()=>b.disconnect());await b.resume();assert.equal(b.automatic(),true);assert.equal(count,1);assert.equal(e.prompts,0);
+ assert.ok((await e.session.load()).expiry>Date.now());
+ b.disconnect();assert.ok(removed);assert.equal(await e.session.load(),null);
 });
