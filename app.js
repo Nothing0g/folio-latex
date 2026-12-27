@@ -1,6 +1,6 @@
 import { parseProfile, rank, candidates, fits } from "./tailor.js?v=4";
 import { decision, refine } from "./local-ai.js?v=1";
-import { cover, edit, lookupOptions } from "./assistant.js?v=5";
+import { cover, edit, lookupOptions } from "./assistant.js?v=6";
 import { jobLookup } from "./job-link.js";
 import { openOutreach, remember, badge } from "./outreach.js?v=5";
 import { githubSync } from "./sync.js?v=drive1";
@@ -938,15 +938,19 @@ function snippets() {
 }
 const profileKey = key + ":resume-profile";
 function assistantContext(initial){
-  return {show,box,dlg,projects:state.projects.filter(q=>!isDemo(q)),initial,profileKey,key,position:cm.indexFromPos(cm.getCursor()),
+  return {show,box,dlg,download,projects:state.projects.filter(q=>!isDemo(q)),initial,profileKey,key,position:cm.indexFromPos(cm.getCursor()),
     async verify(files,entry,engine,onePage){
       if(busy)throw Error("Wait for the current compile to finish and retry.");
       const result=await typeset(files,entry,engine);
-      if(!result.ok||!result.pdf)throw Error("The draft did not compile. No changes were made.");
+      if(!result.ok||!result.pdf){
+        const detail=result.diagnostics?.find(d=>d.severity==="error")?.message||String(result.log||"").match(/! ([^\n]{1,150})/)?.[1];
+        throw Error("The draft did not compile. "+(detail?String(detail).slice(0,180):"Check the source or retry after reloading Folio."));
+      }
       const doc=await pdfjs.getDocument({data:result.pdf.slice(),isEvalSupported:false}).promise;
       const valid=!onePage||fits(doc.numPages,String(result.log));
       await doc.destroy();
       if(!valid)throw Error("This draft overflows one page. Shorten it before saving.");
+      return result.pdf;
     },
     create(title,source){
       let name=title,n=2;

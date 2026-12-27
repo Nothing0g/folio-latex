@@ -1,7 +1,7 @@
 import {planEdits} from "./editor-plan.js";
 import {parseProfile,rank} from "./tailor.js?v=4";
 import {jobLookup} from "./job-link.js";
-import {lists,plain,facts,letter,tex} from "./writing.js?v=3";
+import {lists,plain,facts,letter,tex} from "./writing.js?v=4";
 const el=(tag,text="",cls="")=>{const a=document.createElement(tag);a.textContent=text;a.className=cls;return a};
 const input=(hint,tag="input")=>{const x=el(tag);x.placeholder=hint;x.setAttribute("aria-label",hint);return x};
 function check(text,value=false){
@@ -64,7 +64,8 @@ export function cover(ctx){
   const generate=el("button","Draft cover letter","primary");
   const draft=input("Editable letter","textarea");draft.className="assistLetter";draft.hidden=true;
   const save=el("button","Create one-page LaTeX project","primary"),copy=el("button","Copy letter");
-  const actions=el("div","","assistFields");actions.append(copy,save);actions.hidden=true;
+  const pdf=el("button","Download PDF"),latex=el("button","Download .tex");
+  const actions=el("div","","assistFields");actions.append(copy,latex,pdf,save);actions.hidden=true;
   const link=()=>/^https:\/\/\S+$/i.test(jd.value.trim());
   function reset(){
     look.reader.label.hidden=look.desktop.label.hidden=!link();
@@ -122,13 +123,24 @@ export function cover(ctx){
     }catch(e){status.textContent=e.message}finally{generate.disabled=false}
   };
   copy.onclick=async()=>{try{await navigator.clipboard.writeText(draft.value);status.textContent="Copied."}catch{draft.select();status.textContent="Select Copy on your device."}};
-  save.onclick=async()=>{
-    if(!draft.value.trim())return;
-    const source=tex(draft.value.trim());save.disabled=true;status.textContent="Checking page count…";
+  const filename=()=>["Cover letter",company.value.trim(),role.value.trim()].filter(Boolean).join(" - ").replace(/[<>:"/\\|?*\x00-\x1f]/g,"-").slice(0,140);
+  latex.onclick=()=>{
+    if(!draft.value.trim()){status.textContent="Enter your letter first.";return}
+    ctx.download(filename()+".tex",tex(draft.value.trim()),"text/plain;charset=utf-8");
+  };
+  save.onclick=pdf.onclick=async event=>{
+    const exportPdf=event.currentTarget===pdf;
+    if(!draft.value.trim()){status.textContent="Enter your letter first.";return}
+    const source=tex(draft.value.trim());save.disabled=pdf.disabled=generate.disabled=true;status.textContent="Checking page count…";
     try{
-      await verify({"main.tex":source},"main.tex","pdftex",true);
-      if(box.contains(save)&&dlg.open&&source===tex(draft.value.trim()))create(["Cover letter",company.value,role.value].filter(Boolean).join(" — "),source);
-    }catch(e){status.textContent=e.message}finally{save.disabled=false}
+      const bytes=await verify({"main.tex":source},"main.tex","pdftex",true);
+      if(!box.contains(save)||!dlg.open||actions.hidden)return;
+      if(source!==tex(draft.value.trim())){status.textContent="Your letter changed. Try again.";return}
+      if(exportPdf){
+        ctx.download(filename()+".pdf",bytes,"application/pdf");
+        status.textContent="One-page PDF ready. Check your downloads.";
+      }else create(["Cover letter",company.value,role.value].filter(Boolean).join(" — "),source);
+    }catch(e){status.textContent=e.message+" Your draft is still here. You can download the .tex file."}finally{save.disabled=pdf.disabled=generate.disabled=false}
   };
 }
 export function edit(ctx){
