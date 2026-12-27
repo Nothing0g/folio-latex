@@ -90,7 +90,8 @@ export function letter({name,role,company,jd,proof,answer="",interest=""}){
     "Best regards,\n"+name].filter(Boolean).join("\n\n");
 }
 export function tex(text){
-  const escaped=text.replace(/[\\{}$%&#_^~]/g,c=>({"\\":"\\textbackslash{}","^":"\\textasciicircum{}","~":"\\textasciitilde{}"}[c]||"\\"+c))
+  const escaped=text.normalize("NFC").replace(/\r\n?/g,"\n").replace(/^[ \t]+$/gm,"")
+    .replace(/[\u200B\uFEFF]/g,"").replace(/[\u00A0\u202F]/g," ").replace(/₹/g,"INR ").replace(/−/g,"-").replace(/→/g,"->").replace(/…/g,"...").replace(/[\\{}$%&#_^~]/g,c=>({"\\":"\\textbackslash{}","^":"\\textasciicircum{}","~":"\\textasciitilde{}"}[c]||"\\"+c))
     .replace(/[’‘]/g,"'").replace(/[“”]/g,'"').replace(/[—–]/g,"--").replace(/([^\n])\n(?=[^\n])/g,"$1\\\\\n");
-  return "\\documentclass[11pt,a4paper]{article}\n\\usepackage[margin=25mm]{geometry}\n\\usepackage[T1]{fontenc}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{12pt}\n\\begin{document}\n\\raggedright\n"+escaped+"\n\\end{document}\n";
+  return "\\documentclass[11pt,a4paper]{article}\n\\usepackage[margin=25mm]{geometry}\n\\usepackage[T1]{fontenc}\n\\usepackage[utf8]{inputenc}\n\\usepackage{lmodern}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{12pt}\n\\begin{document}\n\\raggedright\n"+escaped+"\n\\end{document}\n";
 }

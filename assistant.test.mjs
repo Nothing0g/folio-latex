@@ -54,3 +54,9 @@ test("career change preserves layout, education and custom sections",()=>{
  assert.ok(changed.startsWith("Preamble"));assert.ok(changed.includes("EDUCATION}old"));
  assert.ok(changed.includes("OTHER}old"));assert.equal(changed.match(/new/g).length,4);
 });
+test("cover letter uses browser fonts and preserves escaped application text",()=>{
+ const source=tex("Dear R&D,\r\n  \r\nI’m at 50% — ₹100.\n\nBest regards,\nTest Candidate");
+ assert.ok(source.includes("\\usepackage{lmodern}"));
+ assert.ok(source.includes("Dear R\\&D,\n\nI'm at 50\\% -- INR 100."));
+ assert.ok(source.includes("Best regards,\\\\\nTest Candidate"));
+});
