@@ -39,3 +39,22 @@ test("plain language and constrained copy edits",async()=>{
  assert.equal((await run("tighten Uber")).source,raw.replace(block,block.replace("in order to","to")));
  assert.match(lists((await run("move the Uber bullet about cancellations to the top")).source)[1].items[0],/cancellations/);
 });
+const job=name=>"\\resumeSubheading{"+name+"}{City}{Role}{2025}\n\\begin{itemize}\n\\item Example work at "+name+".\n\\end{itemize}\n";
+const experience=(...names)=>"\\section*{EXPERIENCE}\n"+names.map(job).join("")+"\\section*{PROJECTS}\n"+block;
+const request="In Experience section, put CrackNonTech First and NTPC at second";
+test("place two jobs by ordinal, including a profile replacement",async()=>{
+ const profile=()=>({tracks:[{head:experience("NTPC Limited, Dadri","Other")}]});
+ let note;
+ const a=await planEdits(experience("CrackNonTech","EIL"),request,{profile,notice:x=>note=x});
+ assert.equal(a.source,experience("CrackNonTech","NTPC Limited, Dadri"));
+ assert.match(note,/Replaces: EIL/);
+ const b=await planEdits(experience("NTPC","EIL","CrackNonTech"),request,{});
+ assert.equal(b.source,experience("CrackNonTech","NTPC","EIL"));
+ await assert.rejects(planEdits(b.source,request,{}),/already/);
+ await assert.rejects(planEdits(experience("Aaa","Bbb"),"put NTPC first",{profile}),/all positions/);
+ await assert.rejects(planEdits(b.source,"put NTPC first and EIL first",{}),/distinct/);
+});
+test("semantic experience ranking asks the browser model and preserves blocks",async()=>{
+ const c=await planEdits(experience("NTPC","CrackNonTech"),"rank experience by analytical work",{model:async()=>"2,1"});
+ assert.equal(c.source,experience("CrackNonTech","NTPC"));
+});

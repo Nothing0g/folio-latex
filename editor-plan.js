@@ -74,6 +74,49 @@ function entryFor(groups,cmd,selected){
   if(groups.length===1&&/^(?:remove|delete|move|keep|reduce|cut|shorten) (?:the )?(?:bullet|first|second|third|last|to|only|\d)/i.test(cmd))return groups[0];
   return identify(groups,cmd);
 }
+// Resolve every named slot together so that moving one entry cannot undo another.
+function namedOrder(raw,entries,s,ctx){
+  if(/\b(bullets?|items?|points?)\b/.test(s))return;
+  const scope=s.match(/^(?:(?:in|under|for|within) (?:the |my )?)?(?:work )?(experience|internships?|projects?)(?: section)?\s*[:,]?\s+/);
+  const type=scope?scope[1].startsWith("project")?"project":"experience":null;
+  const request=s.slice(scope?.[0].length||0).replace(/^(?:please |can you )+/,"");
+  if(!/^(?:put|place|move|position|list|set|arrange|order|keep)\s/.test(request)&&!scope)return;
+  const parts=request.replace(/^(?:arrange|order|list)(?: as)?\s*:?\s*/,"").split(/\s+(?:and|then|followed by)\s+|,\s+(?=(?:\w+\s+){1,4}(?:first|second|third|last|at |in |to ))/);
+  const slots=parts.map(x=>x.replace(/^(?:put|place|move|position|list|set|keep)\s+/,"").match(/^(.+?)\s+(?:(?:at|in|to|as|on)\s+)?(?:the\s+)?(?:position\s+)?(first|second|third|last|top|bottom|1st|2nd|3rd|[123])(?: place| position| spot)?$/));
+  if(!slots.every(Boolean))return;
+  const current=entries.filter(x=>!type||x.type===type);
+  const pending=slots.map(([,query,slot])=>{
+    let entry;
+    try{entry=identify(current,query,true)}catch{
+      if(type==="project")fail("Choose a project in the resume or use Replace to import one.");
+      const saved=ctx.profile?.();
+      const choices=new Map();
+      for(const track of saved?.tracks||[]){
+        for(const x of blocks(track.head)){
+          if(x.type==="experience"&&!choices.has(norm(x.label)))choices.set(norm(x.label),x);
+        }
+      }
+      try{entry=identify([...choices.values()],query,true)}
+      catch{fail("Couldn’t match “"+query+"” in the resume or saved profile. Check the name and profile.")}
+    }
+    return {entry,slot};
+  });
+  const same=entries.filter(x=>x.type===pending[0].entry.type);
+  if(!same.length||pending.some(x=>x.entry.type!==same[0].type))fail("Choose entries from one existing section.");
+  const result=Array(same.length).fill(null);
+  for(const {entry,slot} of pending){
+    const i=/last|bottom/.test(slot)?same.length-1:/second|2/.test(slot)?1:/third|3/.test(slot)?2:0;
+    if(i>=same.length||result[i]||result.includes(entry))fail("Use one distinct entry per available position.");
+    result[i]=entry;
+  }
+  const missing=result.filter(x=>x&&!same.includes(x));
+  if(missing.length&&result.includes(null))fail("Name all positions to replace an existing experience with a saved one.");
+  const rest=same.filter(x=>!result.includes(x));
+  const ordered=result.map(x=>x||rest.shift());
+  if(missing.length)ctx.notice?.("From profile: "+missing.map(x=>x.label).join(", ")+". Replaces: "+same.filter(x=>!ordered.includes(x)).map(x=>x.label).join(", ")+".");
+  if(ordered.every((x,i)=>x===same[i]))fail("These entries are already in the requested order.");
+  return swapOrder(raw,same,ordered);
+}
 async function step(raw,cmd,ctx){
   const {profile,model,verify,selected}=ctx;
   const groups=lists(raw),entries=blocks(raw);
@@ -91,6 +134,8 @@ async function step(raw,cmd,ctx){
     .replace(/\b(?:while |and )?(?:keeping|preserving|without changing) (?:my |the )?(?:same |current |existing )?(?:format|formatting|layout|template|style).*$/,"").trim();
   if(!s||/\b(?:raise|increase|inflate|exaggerate|falsify|pretend|fictitious|lie|add|create|insert|claim)\b/.test(s))fail("I can only reuse evidence. Add verified new details to your master profile first.");
   if(/\b(?:don't|never|do not|except|unless|instead of|fake|invent|pretend|fabricate|make up)\b/.test(s))fail("Describe only the change you want. I won’t guess exclusions or invent details.");
+  const ordered=namedOrder(raw,entries,s,ctx);
+  if(ordered)return ordered;
   let m;
   if((m=clean.match(/^replace\s+["“]([^"”]+)["”]\s+with\s+["“]([^"”]+)["”]$/i))){
     const [,a,b]=m,start=raw.indexOf(a);
@@ -205,6 +250,12 @@ async function step(raw,cmd,ctx){
     return (await retarget(raw,saved(),role,pick,verify)).source;
   }
   if(model&&/\b(?:sort|reorder|rank|arrange|organize|organise|showcase|spotlight|emphasize|frontload|surface|rearrange)\b/.test(s)){
+    if(/\b(?:experiences?|internships?|employers?)\b/.test(s)&&!/\bbullets?\b/.test(s)){
+      const jobs=entries.filter(x=>x.type==="experience");
+      if(jobs.length<2)fail("I need at least two experience entries to rank.");
+      const ids=await prioritize(jobs.map(x=>x.label+" "+x.items.join(" ")),s,model,jobs.length);
+      return swapOrder(raw,jobs,ids.map(i=>jobs[i]));
+    }
     if(/\bprojects\b/.test(s)&&projects.length>1){
       const order=await prioritize(projects.map(p=>p.label+" "+p.items.join(" ")),s,model,projects.length);
       return swapOrder(raw,projects,order.map(i=>projects[i]));
@@ -236,7 +287,7 @@ async function step(raw,cmd,ctx){
   return splice(raw,g.start,g.end,items.join("\n"));
 }
 export async function planEdits(raw,request,ctx){
-  const commands=request.trim().split(/(?:[;\n]+|,\s*(?:and |then )?(?=(?:move|put|keep|reduce|remove|hide|restore|swap|replace|shorten|focus|prioritize)\b)|\s+(?:and then|then|and)\s+(?=(?:please |move|put|keep|reduce|trim|remove|hide|restore|swap|replace|shorten|focus|prioritize|give|limit|show|drop|highlight|bring|make|add|change|include|delete|increase|rewrite|set)\b))/i).map(x=>x.trim()).filter(Boolean);
+  const commands=request.trim().replace(/\b((?:experience|internships?|projects?)(?: section)?)\s*,\s*(?=(?:put|place|move|list|arrange|order|keep)\b)/gi,"$1: ").split(/(?:[;\n]+|,\s*(?:and |then )?(?=(?:move|put|keep|reduce|remove|hide|restore|swap|replace|shorten|focus|prioritize)\b)|\s+(?:and then|then|and)\s+(?=(?:please |move|put|keep|reduce|trim|remove|hide|restore|swap|replace|shorten|focus|prioritize|give|limit|show|drop|highlight|bring|make|add|change|include|delete|increase|rewrite|set)\b))/i).map(x=>x.trim()).filter(Boolean);
   if(!commands.length||commands.length>6)fail("Describe one to six edits, one per line.");
   let source=raw;
   for(const cmd of commands){
