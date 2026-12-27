@@ -4,8 +4,10 @@ import { cover, edit, lookupOptions } from "./assistant.js?v=7";
 import { jobLookup } from "./job-link.js";
 import { openOutreach, remember, badge } from "./outreach.js?v=5";
 import { githubSync } from "./sync.js?v=drive1";
-import { googleWorkspace, extras, snapshot as driveSnapshot } from "./drive.js?v=3";
-import {sessionStore} from "./drive-session.js";
+import { googleWorkspace, extras, snapshot as driveSnapshot } from "./drive.js?v=4";
+import {sessionStore} from "./drive-session.js?v=2";
+import {renewalService} from "./drive-renewal.js?v=1";
+const googleRenewal=renewalService();
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";
 pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.mjs";
@@ -2362,6 +2364,7 @@ function googlePanel(){
   note("First time? Use the browser with your profile and wait for GitHub to finish syncing. On other devices, sign in with the same Google account. Only a GitHub-connected device updates GitHub.");
   note("Use a trusted browser. Disconnecting stops sync and leaves local copies here. Wait for Google synced before switching devices.");
   note("Folio remembers the encrypted Google grant on this device until it expires. Disconnect Google to remove it.");
+  if(googleRenewal)note("Automatic renewal stores an encrypted Google refresh token in the Folio Cloudflare Worker for up to 90 days. Files go directly to Drive. Google may require earlier sign-in.");
   if(drive.connected()){
     const conflict=drive.conflict();
     if(conflict){
@@ -2376,11 +2379,14 @@ function googlePanel(){
         });
       }
     }else primary("Sync now",()=>drive.run());
+    if(drive.automatic())note("Automatic renewal is on.");
+    else if(googleRenewal&&!conflict){drive.prepare();action("Enable automatic renewal",()=>drive.login(true,true))}
     action("Disconnect Google",()=>{drive.disconnect();googlePanel()});
   }else{
     drive.prepare();
     primary(localStorage.getItem(key+":google-state-v1")?"Reconnect Google":"Sign in with Google",()=>drive.login());
     action("Choose Google account",()=>drive.login(true));
+    if(googleRenewal)action("Sign in once without renewal",()=>drive.login(true,false));
   }
 }
 let googleMessage="Connect Google to restore your workspace.";
@@ -2388,7 +2394,7 @@ const googleButton=$("#googleSync");
 googleButton.onclick=googlePanel;
 const prefix=key+":";
 drive=googleWorkspace({
-  key,notice:toast,session:sessionStore(credentialStore,key),
+  key,renewal:googleRenewal,notice:toast,session:sessionStore(credentialStore,key),
   status(message,kind){
     googleMessage=message;
     googleButton.title=message;googleButton.dataset.kind=kind;

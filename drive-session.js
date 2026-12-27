@@ -2,11 +2,11 @@
 export function sessionStore(store,key){
   const id=key+":google-grant-v1",aad=new TextEncoder().encode(id);
   return {
-    async save(token,expiry,file,valid){
+    async save(token,expiry,file,valid,session){
       const secret=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
       const iv=crypto.getRandomValues(new Uint8Array(12));
       const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad},secret,
-        new TextEncoder().encode(JSON.stringify({token,expiry,file})));
+        new TextEncoder().encode(JSON.stringify({token,expiry,file,session})));
       if(valid())await store("readwrite",s=>s.put({secret,iv,cipher},id));
     },
     async load(){
