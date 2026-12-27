@@ -4,7 +4,8 @@ import { cover, edit, lookupOptions } from "./assistant.js?v=7";
 import { jobLookup } from "./job-link.js";
 import { openOutreach, remember, badge } from "./outreach.js?v=5";
 import { githubSync } from "./sync.js?v=drive1";
-import { googleWorkspace, extras, snapshot as driveSnapshot } from "./drive.js?v=2";
+import { googleWorkspace, extras, snapshot as driveSnapshot } from "./drive.js?v=3";
+import {sessionStore} from "./drive-session.js";
 import { typeset } from "./engine.js";
 import * as pdfjs from "./vendor/pdf.min.mjs";
 pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.mjs";
@@ -2360,12 +2361,26 @@ function googlePanel(){
   note("Sync project files, PDFs, versions, master profile, saved job details and outreach history in Folio’s private Google Drive app folder. Tokens and Hunter keys stay off Drive.");
   note("First time? Use the browser with your profile and wait for GitHub to finish syncing. On other devices, sign in with the same Google account. Only a GitHub-connected device updates GitHub.");
   note("Use a trusted browser. Disconnecting stops sync and leaves local copies here. Wait for Google synced before switching devices.");
+  note("Folio remembers the encrypted Google grant on this device until it expires. Disconnect Google to remove it.");
   if(drive.connected()){
-    primary("Sync now",drive.run);
+    const conflict=drive.conflict();
+    if(conflict){
+      note("This device ("+conflict.here.length+"): "+conflict.here.slice(0,5).join(", "));
+      note("Google Drive ("+conflict.there.length+"): "+conflict.there.slice(0,5).join(", "));
+      note("Choose the complete workspace to keep, including profile and outreach. Download both copies for an independent backup.");
+      action("Download this device’s backup",()=>download("Folio-local.json",conflict.localCopy,"application/json"));
+      action("Download Google backup",()=>download("Folio-drive.json",conflict.googleCopy,"application/json"));
+      for(const [side,label] of [["google","Use Google copy"],["local","Use this device’s copy"]]){
+        action(label,()=>{
+          if(confirm(label+" for your entire workspace? Folio will archive both versions on this device before replacing the other copy."))drive.run(side);
+        });
+      }
+    }else primary("Sync now",()=>drive.run());
     action("Disconnect Google",()=>{drive.disconnect();googlePanel()});
   }else{
     drive.prepare();
-    primary("Sign in with Google",drive.login);
+    primary(localStorage.getItem(key+":google-state-v1")?"Reconnect Google":"Sign in with Google",()=>drive.login());
+    action("Choose Google account",()=>drive.login(true));
   }
 }
 let googleMessage="Connect Google to restore your workspace.";
@@ -2373,11 +2388,11 @@ const googleButton=$("#googleSync");
 googleButton.onclick=googlePanel;
 const prefix=key+":";
 drive=googleWorkspace({
-  key,notice:toast,
+  key,notice:toast,session:sessionStore(credentialStore,key),
   status(message,kind){
     googleMessage=message;
     googleButton.title=message;googleButton.dataset.kind=kind;
-    $("#googleSync span").textContent=kind==="error"?"Google · Retry":kind==="pending"?"Google · Syncing":kind==="ok"?"Google synced":"Sign in with Google";
+    $("#googleSync span").textContent=kind==="renew"?"Reconnect Google":kind==="conflict"?"Google · Review copies":kind==="error"?"Google · Retry":kind==="pending"?"Google · Syncing":kind==="ok"?"Google synced":"Sign in with Google";
     if($("#driveStatus")){
       $("#driveStatus").textContent=message;
       if(kind!=="pending"&&dlg.open)googlePanel();
@@ -2424,4 +2439,4 @@ drive=googleWorkspace({
   }
 });
 initWorkspace();
-restoreConnection();
+restoreConnection().finally(()=>drive.resume());

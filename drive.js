@@ -1,5 +1,5 @@
 // Google Identity Services token model. The public client ID is origin restricted.
-// Credentials are never serialized. Only an explicit workspace allowlist goes to Drive.
+// Credentials stay outside the workspace. Only an explicit workspace allowlist goes to Drive.
 const clientId="207306368811-k5tkk7qvv1gksctjeaod2sejquuc47ch.apps.googleusercontent.com";
 const scope="https://www.googleapis.com/auth/drive.appdata";
 const name="folio-workspace-v1.gz";
@@ -50,7 +50,7 @@ export function direction(previous,local,remote,empty){
   if(local===remote)return "same";
   if(previous===remote)return "push";
   if(previous===local||(!previous&&empty))return "pull";
-  throw Error("Both copies have changes. Sync paused. Neither copy was overwritten. Open a fresh browser profile to view the Google copy.");
+  throw Object.assign(Error("Both copies changed. Choose which workspace to keep. Neither has been overwritten."),{conflict:true});
 }
 export function googleWorkspace(host){
   let token="",expiry=0,script,active=false,busy=false,timer,again=false,authenticating=false;
@@ -58,9 +58,40 @@ export function googleWorkspace(host){
   const status=host.status;
   const connected=()=>active&&Date.now()<expiry;
   let baseline=localStorage.getItem(marker)||null,stale=false,verified=false,epoch=0;
+  let conflict=null,expiryTimer,renew=false;
+  const cache=host.session;
+  function forget(remove=true){
+    active=verified=false;token="";expiry=0;conflict=null;
+    clearTimeout(timer);clearTimeout(expiryTimer);
+    if(remove)cache?.clear().catch(()=>host.notice("Could not remove the device session. Check browser storage."));
+  }
+  function expired(remove=true){
+    forget(remove);renew=true;
+    status("Google access expired. Click Reconnect Google to resume. Your work stays on this device.","renew");
+  }
+  function watchExpiry(){
+    clearTimeout(expiryTimer);
+    if(cache)expiryTimer=setTimeout(()=>{if(!connected()){expired(false);resume()}else watchExpiry()},Math.max(0,expiry-Date.now()));
+  }
+  async function resume(){
+    if(!cache||connected()||authenticating)return;
+    const turn=epoch;
+    let saved;
+    try{saved=await cache.load()}catch{
+      if(turn===epoch&&!connected())status("Device session unavailable. Reconnect Google.","renew");
+      return;
+    }
+    if(!saved||turn!==epoch||connected()||authenticating)return;
+    if(!baseline||JSON.parse(baseline).id!==saved.file||!saved.token||!Number.isFinite(saved.expiry)||saved.expiry<=Date.now()){
+      expired();return;
+    }
+    token=saved.token;expiry=saved.expiry;renew=false;active=verified=true;watchExpiry();
+    if(window.navigator?.onLine===false){status("Offline. Google sync will resume when online.","pending");return}
+    await run();
+  }
   const peers=window.BroadcastChannel?new window.BroadcastChannel(marker+":live"):null;
   function clearSession(){
-    epoch++;active=verified=authenticating=false;token="";expiry=0;clearTimeout(timer);
+    epoch++;authenticating=renew=false;forget();
     status("Google disconnected. Local copies remain on this device.","local");
   }
   function requestSession(){
@@ -75,7 +106,7 @@ export function googleWorkspace(host){
       if(hash!==JSON.parse(baseline).hash){
         status("Google session available. Local changes differ. Check your original tab before syncing.","error");return;
       }
-      token=data.token;expiry=data.expiry;active=verified=true;
+      token=data.token;expiry=data.expiry;renew=false;active=verified=true;watchExpiry();
       status("Google synced · Shared browser session","ok");
       if(host.safe())run();
     };
@@ -84,42 +115,44 @@ export function googleWorkspace(host){
   if(peers){
     peers.onmessage=({data})=>{
       if(data.type==="disconnect")clearSession();
-      if(data.type==="ready")requestSession();
-      if(data.type==="request"&&connected()&&verified&&!stale&&baseline===localStorage.getItem(marker)){
+      if(data.type==="ready")cache?resume():requestSession();
+      if(!cache&&data.type==="request"&&connected()&&verified&&!stale&&baseline===localStorage.getItem(marker)){
         const reply=new window.BroadcastChannel(marker+":"+data.id);
         reply.postMessage({token,expiry,marker:baseline});reply.close();
       }
     };
-    setTimeout(requestSession,0);
+    if(!cache)setTimeout(requestSession,0);
   }
   function prepare(){
-    if(!script){
+    if(!script&&!window.google?.accounts?.oauth2){
       script=document.createElement("script");
       script.src="https://accounts.google.com/gsi/client";
       script.onerror=()=>{script=null;status("Google sign-in failed to load. Check browser protections and retry.","error")};
       document.head.append(script);
     }
   }
-  function login(){
+  function login(select=false){
     if(busy||authenticating)return;
     if(!window.google?.accounts?.oauth2){prepare();status("Loading Google. Click again in a moment.","pending");return}
     const turn=++epoch;authenticating=true;verified=false;
-    const fail=()=>{authenticating=false;status("Google sign-in cancelled or blocked. Allow popups and retry.","error")};
+    const fail=()=>{if(turn!==epoch)return;authenticating=false;status("Google sign-in cancelled or blocked. Allow popups and retry.","error")};
     window.google.accounts.oauth2.initTokenClient({client_id:clientId,scope,include_granted_scopes:false,
       error_callback:fail,callback:r=>{
         if(turn!==epoch)return;
         if(!r.access_token||r.error)return fail();
         authenticating=false;
         token=r.access_token;expiry=Date.now()+Number(r.expires_in)*1000-30000;
-        active=true;run();
-      }}).requestAccessToken({prompt:"select_account"});
+        active=true;renew=false;watchExpiry();run();
+      }}).requestAccessToken({prompt:select===true||!baseline?"select_account":""});
   }
   async function api(path,options={}){
     if(!connected())throw Error("Sign in again to resume Google sync.");
+    const turn=epoch;
     const res=await fetch("https://www.googleapis.com/"+path,{...options,
       headers:{Authorization:"Bearer "+token,...options.headers},credentials:"omit",
       cache:"no-store",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(90000)});
-    if(res.status===401){active=false;token="";throw Error("Google session expired. Sign in again.")}
+    if(turn!==epoch||!active)throw Error("Google disconnected.");
+    if(res.status===401){expired();throw Error("Google session expired. Sign in again.")}
     if(res.status===412)throw Error("Another device saved changes. Sync again.");
     if(!res.ok)throw Error("Google Drive returned "+res.status+". Local files are safe. Retry sync.");
     return res;
@@ -150,12 +183,16 @@ export function googleWorkspace(host){
     }
     return (await api(path+"&fields=id,version",{method:file?"PATCH":"POST",body,headers})).json();
   }
-  async function run(){
-    if(window.navigator?.locks)return window.navigator.locks.request(marker,syncOnce);
-    return syncOnce();
+  async function run(choice){
+    const decision=choice==="local"||choice==="google"?choice:null;
+    if(window.navigator?.locks)return window.navigator.locks.request(marker,()=>syncOnce(decision));
+    return syncOnce(decision);
   }
-  async function syncOnce(){
+  async function syncOnce(decision){
     if(!active)return;
+    if(!connected()){expired(false);setTimeout(resume,0);return}
+    if(conflict&&!decision)return;
+    const turn=epoch;
     if(busy){again=true;return}
     busy=true;clearTimeout(timer);status("Checking Google Drive…","pending");
     try{
@@ -163,7 +200,7 @@ export function googleWorkspace(host){
       const previous=JSON.parse(baseline||"null");
       let file=await lookup();
       if(previous && previous.id!==file?.id){
-        active=false;token="";
+        forget();
         throw Error("Different Google account or missing backup. Use the original Google account in this browser.");
       }
       let remoteHash=previous?.hash,remote;
@@ -173,9 +210,26 @@ export function googleWorkspace(host){
         remote=decode(raw);remoteHash=await digest(raw);
       }
       const raw=encode(host.read()),local=await digest(raw);
-      const mode=direction(previous?.hash,local,remoteHash,host.empty());
+      if(turn!==epoch||!active)return;
+      let mode;
+      if(decision&&(!conflict||local!==conflict.local||remoteHash!==conflict.remoteHash||file?.id!==conflict.file)){
+        conflict=null;throw Error("The workspace changed. Click Sync now to compare again.");
+      }
+      try{mode=direction(previous?.hash,local,remoteHash,host.empty())}
+      catch(e){
+        if(!e.conflict)throw e;
+        if(!decision){
+          conflict={local,remoteHash,file:file.id,localCopy:raw,googleCopy:encode(remote),here:host.read().projects.map(x=>x.name),there:remote.projects.map(x=>x.name)};
+          status(e.message,"conflict");return;
+        }
+        if(!host.safe())throw Error("Return to All projects and wait for GitHub sync to finish.");
+        await cache.backup({local:raw,google:encode(remote),date:Date.now()});
+        if(turn!==epoch||!active||raw!==encode(host.read())||baseline!==(localStorage.getItem(marker)||null))throw Error("Workspace changed. Retry sync.");
+        mode=decision==="local"?"push":"pull";
+      }
+      conflict=null;
       if(mode==="empty")throw Error("No Google workspace yet. Sign in on your original Folio device first.");
-      if(mode==="start"&&!host.confirm()){active=false;token="";status("Google backup cancelled.","local");return}
+      if(mode==="start"&&!host.confirm()){forget();status("Google backup cancelled.","local");return}
       if(mode==="pull"){
         if(!host.safe()||encode(host.read())!==raw)throw Error("Return to All projects and sync again to load new changes.");
         await host.restore(remote);
@@ -188,10 +242,17 @@ export function googleWorkspace(host){
       baseline=JSON.stringify({id:file.id,version:file.version,hash:remoteHash});
       localStorage.setItem(marker,baseline);
       if(!active)return;
-      if(!verified){verified=true;peers?.postMessage({type:"ready"})}
+      if(!verified){
+        verified=true;
+        try{await cache?.save(token,expiry,file.id,()=>epoch===turn&&connected())}
+        catch{status("Google synced. This browser could not remember your session.","error");return}
+        if(turn===epoch&&connected())peers?.postMessage({type:"ready"});
+      }
+      if(turn!==epoch||!connected())return;
       status("Google synced · "+new Date().toLocaleTimeString(),"ok");
     }catch(e){
-      if(!localStorage.getItem(marker)||!connected()){active=false;token=""}
+      if(turn!==epoch||renew)return;
+      if(!connected())forget();
       status(e.message||"Google sync failed. Retry.","error");
     }finally{
       busy=false;
@@ -199,7 +260,7 @@ export function googleWorkspace(host){
     }
   }
   function schedule(){
-    if(!active)return;
+    if(!active||conflict)return;
     clearTimeout(timer);
     if(busy){again=true;return}
     status("Google changes pending","pending");
@@ -218,11 +279,11 @@ export function googleWorkspace(host){
       if(localStorage.getItem(marker)!==current)return;
       if(current&&hash===JSON.parse(current).hash){
         baseline=current;stale=false;
-        if(!connected())requestSession();
+        if(!connected())cache?resume():requestSession();
       }else status("Another tab synced changes. Reload before editing to protect both copies.","error");
     });
   });
   window.addEventListener("online",()=>{if(active)run()});
   window.addEventListener("folio-workspace-change",schedule);
-  return {prepare,login,run,schedule,disconnect,connected};
+  return {prepare,login,run,schedule,disconnect,connected,resume,conflict:()=>conflict};
 }
