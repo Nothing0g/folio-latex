@@ -58,3 +58,31 @@ test("semantic experience ranking asks the browser model and preserves blocks",a
  const c=await planEdits(experience("NTPC","CrackNonTech"),"rank experience by analytical work",{model:async()=>"2,1"});
  assert.equal(c.source,experience("CrackNonTech","NTPC"));
 });
+test("scoped instructions keep the name across commas, swap whole blocks and move individual points",async()=>{
+ const r=await run("For Uber, reduce the bullets from three to two");
+ assert.deepEqual(lists(r.source).map(x=>x.items.length),[3,2]);
+ const a=await run("Swap Uber and Fit app");
+ assert.deepEqual(lists(a.source).map(x=>x.label),["Uber","Fit app"]);
+ const b=await run("Move bullet 3 to second place in Uber");
+ assert.equal(lists(b.source)[1].items[1],lists(raw)[1].items[2]);
+ const c=await run("Remove the cancellations bullet from Uber");
+ assert.equal(lists(c.source)[1].items.length,2);
+ await assert.rejects(run("Remove the unknown bullet from Uber"));
+});
+test("alternate headings retain their associated roles and dates",async()=>{
+ const doc=String.raw`\section*{Experience}
+\textbf{Designer} \hfill 2021
+\textit{Acme} \hfill Delhi
+\begin{itemize}
+\item Designed a sample form.
+\end{itemize}
+
+\textbf{Intern} \hfill 2020
+\textit{Beta} \hfill Pune
+\begin{itemize}
+\item Built a model.
+\end{itemize}`;
+ const result=await planEdits(doc,"Swap Beta and Acme",{});
+ assert.ok(result.source.indexOf("Intern")<result.source.indexOf("Designer"));
+ assert.deepEqual(lists(result.source).map(x=>x.label.trim()),["Beta","Acme"]);
+});

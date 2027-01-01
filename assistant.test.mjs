@@ -60,3 +60,9 @@ test("cover letter uses browser fonts and preserves escaped application text",()
  assert.ok(source.includes("Dear R\\&D,\n\nI'm at 50\\% -- INR 100."));
  assert.ok(source.includes("Best regards,\\\\\nTest Candidate"));
 });
+test("letter retains sample qualifiers, supporting results and escaped heading fields",()=>{
+ const proof=facts(block,"Analyst SQL");
+ const s=letter({name:"Test",company:"R&D",role:"Analyst",jd:"SQL",proof,motivation:"I like the team’s accessibility research."});
+ assert.match(s,/simulated data/);assert.match(s,/35 sample/);assert.match(s,/accessibility/);
+ assert.ok(tex(s,{name:"Test",company:"R&D",contact:"test_1@example.org"}).includes("test\\_1@example.org"));
+});
