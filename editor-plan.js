@@ -1,7 +1,7 @@
 // Interpret instructions as selections and permutations. Model output never enters TeX.
 import {lists,plain,editList} from "./writing.js?v=5";
 import {rank,candidates} from "./tailor.js?v=4";
-import {targetRole,retarget} from "./retarget.js";
+import {targetRole,retarget,evidenceOrder,focusSkills,relevance} from "./retarget.js?v=2";
 
 const fail=msg=>{throw Error(msg)};
 const norm=s=>plain(s).toLowerCase().replace(/[^a-z0-9+#]+/g," ").trim();
@@ -63,6 +63,7 @@ function amount(s){
   return s.replace(/\b(one|two|three|four|five|six|seven|eight|nine)\b/gi,x=>"zero one two three four five six seven eight nine".split(" ").indexOf(x.toLowerCase()));
 }
 async function prioritize(items,topic,model,k){
+  if(model&&k===items.length)return evidenceOrder(topic,items.map(plain),model);
   const tokens=words(topic);
   const scored=items.map((s,i)=>({i,n:[...tokens].filter(w=>hit(s,w)).length}));
   const direct=(k===items.length&&model?[]:scored).filter(x=>x.n>0).sort((a,b)=>b.n-a.n).map(x=>x.i);
@@ -134,6 +135,7 @@ async function step(raw,cmd,ctx){
   const saved=()=>profile()||fail("Import your master profile in Tailor resume first.");
   const clean=cmd.replace(/^(?:(?:can|could|would) you |please |just )+/i,"").replace(/[.?!]+$/,"").trim();
   let s=amount(clean.toLowerCase().replaceAll("’","'")).replace(/\b(bullet points?|pointers?)\b/g,x=>x.endsWith("s")?"bullets":"bullet")
+    .replace(/^(?:changing|converting|tailoring|rewriting) (?:my |the |this )?((?:entire |whole )?(?:resume|cv) )/,"change $1")
     .replace(/^(?:i want (?:you to )?|i'd like (?:you to )?|let's |could we )/,"")
     .replace(/\b(?:points?|pointers?)\b/g,x=>x.endsWith("s")?"bullets":"bullet")
     .replace(/\b(?:1st|2nd|3rd)\b/g,x=>({ "1st":"first","2nd":"second","3rd":"third" })[x])
@@ -244,9 +246,39 @@ async function step(raw,cmd,ctx){
     }
     return out;
   }
+  const pair=s.match(/^(?:update|rewrite|change|tailor|adapt|align|retarget|optimi[sz]e|rework) (?:only |just )?(?:my |the )?((?:summary|profile|skills) (?:and|&) (?:my |the )?(?:summary|profile|skills))(?: sections?)? (?:for|to|towards?) (.+?)(?:[, .]+(?:keeping|keep|leaving|leave) (?:my |the )?(?:experience and projects|projects and experience|rest|everything else) (?:exactly as they are|unchanged|intact|as is))?$/);
+  if(pair&&pair[1].includes("skills")&&/summary|profile/.test(pair[1])){
+    if(/\b(?:keep|keeping|leaving|leave|remove|delete|and then|swap|replace)\b/.test(pair[2]))fail("Name only the target role and sections to change.");
+    const plan=rank(saved(),pair[2]);
+    if(!plan)fail("No matching career track in your profile.");
+    await focusSkills(plan.track,pair[2],model);
+    const draft=candidates(plan.track,plan.ranked,false).next().value.source;
+    let next=raw;
+    for(const key of ["PROFILE","SKILLS"]){
+      const section=new RegExp("(\\\\section\\*\\{"+key+"\\})([\\s\\S]*?)(?=\\\\(?:section\\*?\\{|end\\{document\\}))","g");
+      const src=[...draft.matchAll(section)],dest=[...next.matchAll(section)];
+      if(src.length!==1||dest.length!==1)fail("Expected a single "+key+" section.");
+      next=next.replace(section,(_,heading)=>heading+src[0][2]);
+    }
+    return next;
+  }
+  const strongest=s.match(/^(?:keep|retain|select|choose) (?:the )?(\d+) (?:best|strongest|most relevant|most useful) bullets (?:from|in|under|of) (.+?) (?:for|about|related to|focused on|on) (.+)$/);
+  if(strongest){
+    const g=entryFor(groups,strongest[2],selected),k=+strongest[1],topic=strongest[3];
+    if(!k||k>=g.items.length)fail("Choose fewer bullets than the list currently contains.");
+    if(!model&&!g.items.some(x=>relevance(topic,plain(x))))fail("Name a matching topic or enable Browser AI.");
+    const order=await evidenceOrder(topic,g.items.map(plain),model);
+    const chosen=new Set(order.slice(0,k));
+    const qualifier=g.items.findIndex(line=>/\b(?:simulated|synthetic|sample|prototype|mock|estimated)\b/i.test(line));
+    if(qualifier>=0&&!chosen.has(qualifier)){
+      chosen.delete(order[k-1]);chosen.add(qualifier);
+    }
+    return splice(raw,g.start,g.end,g.items.filter((_,i)=>chosen.has(i)).join("\n"));
+  }
   if((m=s.match(/^(?:update|tailor|rewrite|change|adapt|customize|retarget|rework|adjust|align|optimize)\s+(?:only )?(?:my |the )?(profile|summary|skills|projects|experience)(?: section)?\s+(?:for|to|toward|towards|with)\s+(.+)$/))){
     const key=m[1]==="summary"?"PROFILE":m[1].toUpperCase();
     const plan=rank(saved(),m[2]);
+    if(plan&&key==="SKILLS")await focusSkills(plan.track,m[2],model);
     if(!plan)fail("I couldn’t match the requested role to a saved career track.");
     const mark="\\section*{"+key+"}";
     function section(t){
@@ -275,7 +307,9 @@ async function step(raw,cmd,ctx){
   const role=targetRole(s.replace(/^(?:adapt|rewrite|turn|transform|update|customize|customise|rework|optimi[sz]e|reshape|position)\s+(?:my |this |the )?(?:resume|cv|it|this)\s+/,"tailor resume "));
   if(role&&!/\b(?:bullet|project|skills|experience|summary|profile|education|cgpa)\b/.test(s.split(/\s+(?:for|to|as|into|towards?)\s+/)[0])&&/^(?:change|convert|adapt|make|rewrite|tailor|retarget|switch|turn|transform|update|customize|customise|rework|optimi[sz]e|reshape|position)\b/.test(s)&&
       /\b(?:for|to|as|into|towards?)\b/.test(s)&&!/\b(?:bullet|skill|project|experience|summary|profile|education|salary|years|cgpa|add|claim|include)\b/i.test(role)){
-    const pick=model?choices=>model(role,choices,1):null;
+    if(/\b(?:keep|keeping|preserve|preserving|without changing|leave)\b.*\b(?:experience|projects|skills|summary|profile)\b/.test(clean.toLowerCase()))
+      fail("For protected sections, request only the sections to change, for example ‘Rewrite only my summary and skills for Product Analyst’.");
+    const pick=model||null;
     return (await retarget(raw,saved(),role,pick,verify)).source;
   }
   if(/\b(?:sort|reorder|rank|arrange|organize|organise|showcase|spotlight|emphasize|frontload|surface|rearrange)\b/.test(s)){

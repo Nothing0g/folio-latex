@@ -86,3 +86,24 @@ test("alternate headings retain their associated roles and dates",async()=>{
  assert.ok(result.source.indexOf("Intern")<result.source.indexOf("Designer"));
  assert.deepEqual(lists(result.source).map(x=>x.label.trim()),["Beta","Acme"]);
 });
+import {evidenceOrder,focusSkills} from "./retarget.js";
+test("direct evidence outranks a weak model guess and ties use the real ranking order",async()=>{
+ const choices=["Drawing","User research survey prototype","Diagram"];
+ assert.deepEqual(await evidenceOrder("product analyst",choices,async()=>"3,1,2"),[1,2,0]);
+ await assert.rejects(evidenceOrder("test",choices,async()=>"1,1,3"),/Invalid/);
+ const track={skills:["\\item \\textbf{Analytics:} Excel (Power Query, VBA), funnel analysis, survey research"]};
+ await focusSkills(track,"product analyst");
+ assert.equal(track.skills[0],"\\item \\textbf{Analytics:} funnel analysis, survey research, Excel (Power Query, VBA)");
+});
+test("strongest subset retains the sample qualifier even if model ranks it last",async()=>{
+ let calls=0;
+ const doc=raw.replaceAll("Built a report in order to monitor sample orders.","Built a report for orders.");
+ const c=await planEdits(doc,"Keep the two strongest bullets in Uber for business impact",{model:async()=>{calls++;return "3,1,2"}});
+ assert.equal(calls,1);assert.equal(lists(c.source)[1].items.length,2);
+ assert.match(lists(c.source)[1].items[0],/30 simulated/);
+ assert.ok(c.source.includes("Reviewed cancellations"));
+ assert.deepEqual(lists(c.source)[0],lists(doc)[0]);
+});
+test("a full rewrite cannot silently override protected experience",async()=>{
+ await assert.rejects(run("Convert my resume to product analyst without changing experience or projects"),/protected sections/);
+});
