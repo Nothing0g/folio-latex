@@ -1,5 +1,5 @@
 // Interpret instructions as selections and permutations. Model output never enters TeX.
-import {lists,plain,editList} from "./writing.js?v=3";
+import {lists,plain,editList} from "./writing.js?v=5";
 import {rank,candidates} from "./tailor.js?v=4";
 import {targetRole,retarget} from "./retarget.js";
 
@@ -23,11 +23,18 @@ function blocks(raw){
   return lists(raw).flatMap(g=>{
     const pre=raw.slice(0,g.start);
     const m=pre.match(/\\begin\{itemize\}(?:\[[^\]]*\])?\s*$/);
-    const header=pre.trimEnd().split("\n").at(-2)?.trim();
     const tail=raw.slice(g.end).match(/^\s*\\end\{itemize\}/);
-    if(!m||!header||!tail||!/^\\resume(Project|Subheading)\{/.test(header))return [];
-    const start=pre.lastIndexOf(header),end=g.end+tail[0].length;
-    return [{...g,start,end,text:raw.slice(start,end),type:header.startsWith("\\resumeProject")?"project":"experience"}];
+    if(!m||!tail)return [];
+    const prefix=pre.slice(0,m.index).trimEnd();
+    const header=prefix.match(/(?:^|\n)([ \t]*\\resume(?:Project|Subheading)\{[^\n]*(?:\n[ \t]*\{[^\n]*)*)$/)?.[1]
+      ||prefix.match(/(?:^|\n)([ \t]*\\textbf\{[^\n]*(?:\n[ \t]*\\textit\{[^\n]*)?)$/)?.[1];
+    if(!header)return [];
+    const section=[...prefix.matchAll(/\\section\*?\{([^{}]*)\}/g)].at(-1)?.[1]||"";
+    const type=/\\resumeProject\{|project/i.test(header.split("{")[0]+" "+section)?"project":
+      /\\resumeSubheading\{|experience|employment|internship/i.test(header.split("{")[0]+" "+section)?"experience":null;
+    if(!type||/education/i.test(section))return [];
+    const start=prefix.length-header.length,end=g.end+tail[0].length;
+    return [{...g,start,end,text:raw.slice(start,end),type}];
   });
 }
 function swapOrder(raw,entries,ordered){
@@ -60,12 +67,15 @@ async function prioritize(items,topic,model,k){
   const scored=items.map((s,i)=>({i,n:[...tokens].filter(w=>hit(s,w)).length}));
   const direct=(k===items.length&&model?[]:scored).filter(x=>x.n>0).sort((a,b)=>b.n-a.n).map(x=>x.i);
   let ids=direct;
-  if(model&&items.length<=9){
-    const ranked=await model(topic,items.map(x=>plain(x).slice(0,240)),items.length);
+  if(model&&items.length<=9&&!(k===1&&direct.length===1)){
+    let ranked;
+    try{ranked=await model(topic,items.map(x=>plain(x).slice(0,240)),items.length)}
+    catch(e){if(!/Browser AI unavailable/.test(e.message))throw e;return prioritize(items,topic,null,k)}
     const order=ranked.split(",").map(x=>Number(x)-1);
     if(order.length!==items.length||new Set(order).size!==items.length||order.some(i=>!Number.isInteger(i)||!items[i]))fail("Invalid model selection. No changes made.");
     ids=[...order.filter(i=>direct.includes(i)),...order.filter(i=>!direct.includes(i))];
   }
+  if(!model&&k===items.length&&direct.length&&k>1)ids=scored.sort((a,b)=>b.n-a.n).map(x=>x.i);
   if(ids.length<k)fail("I couldn’t match enough bullets. Name a topic already in the list or enable Browser AI.");
   return ids.slice(0,k);
 }
@@ -123,8 +133,15 @@ async function step(raw,cmd,ctx){
   const projects=entries.filter(x=>x.type==="project");
   const saved=()=>profile()||fail("Import your master profile in Tailor resume first.");
   const clean=cmd.replace(/^(?:(?:can|could|would) you |please |just )+/i,"").replace(/[.?!]+$/,"").trim();
-  let s=amount(clean.toLowerCase().replaceAll("’","'")).replace(/\b(bullet points?|pointers?)\b/g,"bullets")
+  let s=amount(clean.toLowerCase().replaceAll("’","'")).replace(/\b(bullet points?|pointers?)\b/g,x=>x.endsWith("s")?"bullets":"bullet")
     .replace(/^(?:i want (?:you to )?|i'd like (?:you to )?|let's |could we )/,"")
+    .replace(/\b(?:points?|pointers?)\b/g,x=>x.endsWith("s")?"bullets":"bullet")
+    .replace(/\b(?:1st|2nd|3rd)\b/g,x=>({ "1st":"first","2nd":"second","3rd":"third" })[x])
+    .replace(/^(?:switch|swap|exchange) (.+?) (?:and|with) (.+?)(?: around)?$/,"swap $1 and $2")
+    .replace(/^(?:in|under|for) (?:the )?(?!experience\b|projects\b|internships\b)(.+?)(?: project)?[, ]+ *(reduce|cut|trim|keep|remove|delete|move|put|drop|limit) (.+)$/,"$2 $3 in $1")
+    .replace(/^(?:make|leave|give) (.+?) (?:have |with )?(?:only |just )?(\d+) bullets$/,"reduce $1 to $2 bullets")
+    .replace(/^(?:reduce|trim|limit|cut|shorten|lessen) (?:the )?(?:number of )?bullets (?:for|of|under|in|from) (.+?) (?:from \d+ )?(?:down )?to (?:just |only )?(\d+)$/,"reduce $1 to $2 bullets")
+    .replace(/\b(?:down )?to (?:just|only) (\d+)/g,"to $1")
     .replace(/^(?:bump|push) /,"move ").replace(/^get rid of /,"remove ")
     .replace(/^bring (.+) down to /,"reduce $1 to ").replace(/^make (.+?) (?:stand out|more prominent)$/,"prioritize $1")
     .replace(/^(.+?) should (?:come|be) (first|last)$/,"put $1 $2")
@@ -134,6 +151,18 @@ async function step(raw,cmd,ctx){
     .replace(/\b(?:while |and )?(?:keeping|preserving|without changing) (?:my |the )?(?:same |current |existing )?(?:format|formatting|layout|template|style).*$/,"").trim();
   if(!s||/\b(?:raise|increase|inflate|exaggerate|falsify|pretend|fictitious|lie|add|create|insert|claim)\b/.test(s))fail("I can only reuse evidence. Add verified new details to your master profile first.");
   if(/\b(?:don't|never|do not|except|unless|instead of|fake|invent|pretend|fabricate|make up)\b/.test(s))fail("Describe only the change you want. I won’t guess exclusions or invent details.");
+  const exchange=s.match(/^swap (.+?) and (.+)$/);
+  if(exchange){
+    let pair;
+    try{pair=exchange.slice(1).map(q=>identify(entries,q,true))}catch{
+      if(!/\b(?:with|for)\b/i.test(clean))fail("Name both entries to swap.");
+    }
+    if(pair){
+      const [a,b]=pair;
+      if(a===b||a.type!==b.type)fail("Choose two different entries in the same section.");
+      return swapOrder(raw,entries,entries.map(x=>x===a?b:x===b?a:x));
+    }
+  }
   const ordered=namedOrder(raw,entries,s,ctx);
   if(ordered)return ordered;
   let m;
@@ -249,7 +278,7 @@ async function step(raw,cmd,ctx){
     const pick=model?choices=>model(role,choices,1):null;
     return (await retarget(raw,saved(),role,pick,verify)).source;
   }
-  if(model&&/\b(?:sort|reorder|rank|arrange|organize|organise|showcase|spotlight|emphasize|frontload|surface|rearrange)\b/.test(s)){
+  if(/\b(?:sort|reorder|rank|arrange|organize|organise|showcase|spotlight|emphasize|frontload|surface|rearrange)\b/.test(s)){
     if(/\b(?:experiences?|internships?|employers?)\b/.test(s)&&!/\bbullets?\b/.test(s)){
       const jobs=entries.filter(x=>x.type==="experience");
       if(jobs.length<2)fail("I need at least two experience entries to rank.");
@@ -264,12 +293,28 @@ async function step(raw,cmd,ctx){
     const order=await prioritize(g.items,s,model,g.items.length);
     return splice(raw,g.start,g.end,order.map(i=>g.items[i]).join("\n"));
   }
-  if(!/^(?:reduce|trim|cut|keep|retain|shorten|limit|lessen|remove|delete|drop|move|put|promote|bring|place|make|give|cap)\b/.test(s))
+  if(!/^(?:reduce|trim|cut|keep|retain|shorten|limit|lessen|remove|delete|drop|move|put|promote|bring|place|shift|make|give|cap)\b/.test(s))
     fail("I can’t safely map that request to existing evidence. Try naming a project and a specific change.");
   const g=entryFor(groups,s,selected);
   if(/\\(?:begin|end|section|input|include|def|newcommand)\b/.test(raw.slice(g.start,g.end)))fail("Nested or custom lists need a manual edit.");
   let items;
-  if((m=s.match(/\b(?:bullet|point|item)s?\s+(?:that (?:mention|mentions|cover|covers)|about|on|related to|focused on|for|mentioning|with)\s+(.+?)\s*(?:(?:to |at )(?:the )?(?:top|bottom|first|last))?$/))){
+  const pos=x=>({first:0,second:1,third:2,fourth:3,last:g.items.length-1,top:0,bottom:g.items.length-1})[x]??Number(x)-1;
+  const move=s.match(/^(?:move|put|bring|place|shift|promote)\b.*?\b(?:bullet\s*#?(\d+)|(first|second|third|fourth|last) bullet)\b.*?\s(?:to |at |in )?(?:the )?(?:position |slot )?(first|second|third|fourth|last|top|bottom|\d+)(?: position| place| spot)?(?: (?:in|for|of|under) .+)?$/);
+  const topic=s.match(/^(remove|delete|drop|move|put|bring|keep) (?:the )?(.+?) bullet(?: (?:in|from|under|of|for) (.+?))?(?: (?:to|at) (?:the )?(top|bottom|first|last))?$/);
+  if(move){
+    const from=pos(move[1]||move[2]),to=pos(move[3]);
+    if(!g.items[from]||!g.items[to])fail("That bullet position is outside this list.");
+    items=shift(g.items,from,to);
+  }else if(topic&&!/\b(first|second|third|fourth|last|\d+)\b/.test(topic[2])){
+    const terms=[...words(topic[2])];
+    const matches=g.items.filter(x=>terms.length&&terms.every(w=>hit(x,w)));
+    if(matches.length!==1)fail("Name a unique bullet or use its number.");
+    const rest=g.items.filter(x=>x!==matches[0]);
+    if(topic[1]==="keep")items=matches;
+    else if(/remove|drop|delete/.test(topic[1]))items=rest;
+    else if(topic[4])items=/bottom|last/.test(topic[4])?rest.concat(matches):matches.concat(rest);
+    else fail("Specify top or bottom.");
+  }else if((m=s.match(/\b(?:bullet|point|item)s?\s+(?:that (?:mention|mentions|cover|covers)|about|on|related to|focused on|for|mentioning|with)\s+(.+?)\s*(?:(?:to |at )(?:the )?(?:top|bottom|first|last))?$/))){
     const k=Number(s.match(/\b(\d+)\s+(?:best |strongest )?(?:bullet|point|item)s?/)?.[1]||1);
     if(!k||k>g.items.length)fail("Invalid bullet count.");
     const ids=await prioritize(g.items,m[1],model,k);
@@ -287,7 +332,7 @@ async function step(raw,cmd,ctx){
   return splice(raw,g.start,g.end,items.join("\n"));
 }
 export async function planEdits(raw,request,ctx){
-  const commands=request.trim().replace(/\b((?:experience|internships?|projects?)(?: section)?)\s*,\s*(?=(?:put|place|move|list|arrange|order|keep)\b)/gi,"$1: ").split(/(?:[;\n]+|,\s*(?:and |then )?(?=(?:move|put|keep|reduce|remove|hide|restore|swap|replace|shorten|focus|prioritize)\b)|\s+(?:and then|then|and)\s+(?=(?:please |move|put|keep|reduce|trim|remove|hide|restore|swap|replace|shorten|focus|prioritize|give|limit|show|drop|highlight|bring|make|add|change|include|delete|increase|rewrite|set)\b))/i).map(x=>x.trim()).filter(Boolean);
+  const commands=request.trim().replace(/^((?:in|under|for) [^,\n]{1,80}),\s*(?=(?:keep|reduce|remove|move|put|cut|trim|limit|drop|delete)\b)/gim,"$1 ").replace(/^(?:[-*•]|\d+[.)])\s+/gm,"").replace(/\b(?:and |then )?(?:don.t|do not) change (?:the )?(?:format|layout|formatting)\.?$/i,"").replace(/\b((?:experience|internships?|projects?)(?: section)?)\s*,\s*(?=(?:put|place|move|list|arrange|order|keep)\b)/gi,"$1: ").split(/(?:[;\n]+|,\s*(?:and |then )?(?=(?:move|put|keep|reduce|remove|hide|restore|swap|replace|shorten|focus|prioritize)\b)|\s+(?:and then|then|and)\s+(?=(?:please |move|put|keep|reduce|trim|remove|hide|restore|swap|replace|shorten|focus|prioritize|give|limit|show|drop|highlight|bring|make|add|change|include|delete|increase|rewrite|set)\b))/i).map(x=>x.trim()).filter(Boolean);
   if(!commands.length||commands.length>6)fail("Describe one to six edits, one per line.");
   let source=raw;
   for(const cmd of commands){

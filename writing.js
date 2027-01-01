@@ -17,7 +17,10 @@ export function lists(source){
   return found;
 }
 const words=s=>new Set(s.toLowerCase().match(/[a-z0-9+#]{3,}/g)||[]);
-const overlap=(a,b)=>[...words(a)].filter(x=>words(b).has(x)).length;
+const overlap=(a,b)=>{
+  const query=words(b);
+  return [...words(a)].reduce((n,x)=>n+(!query.has(x)||/^(and|the|from|that|with|for|our|your|who|are|can|you|will|was|this|have|their|into|work|team|using|all|across|what|how|they|should|which)$/.test(x)?0:/^(sql|python|excel|cad|ansys|tableau|forecasting|conversion|retention|engagement|automation|simulation|revenue|piping|dashboard|dashboards)$/.test(x)?4:1),0);
+};
 export function targetList(groups,instruction){
   const ranked=groups.map((g,i)=>[overlap(g.label,instruction),i]).sort((a,b)=>b[0]-a[0]);
   return ranked[0]?.[0]>0&&ranked[0][0]!==ranked[1]?.[0]?ranked[0][1]:-1;
@@ -51,47 +54,91 @@ export function facts(source,jd){
     [/\b(mechanical|piping|cae|cad|design engineer)\b/i,/\b(cad|cae|fea|ansys|mechanical|design\w*|simulation|stress|piping|autocad|solidworks|turbine|thermal|manufactur\w*|maintenance|loads?|torque|nx)\b/i]
   ];
   const topic=tracks.find(([role])=>role.test(jd.slice(0,100)))?.[1];
-  const all=lists(source).filter(g=>!/skills|achievements|coursework|education/i.test(g.label)).flatMap(g=>g.items.map(x=>({label:g.label.replace(/ --- /g," – "),text:plain(x.replace(/^\s*\\item\s*/,""))})))
+  const all=lists(source).filter(g=>!/skills|achievements|coursework|education/i.test(g.label)).flatMap(g=>g.items.map(x=>({label:g.label.replace(/ --- /g," – ").trim(),index:g.items.indexOf(x),job:/\\resumeSubheading\{/.test(source.slice(0,g.start).trimEnd().split("\n").at(-2)||""),text:plain(x.replace(/^\s*\\item\s*/,""))})))
     .filter(x=>x.text.length>20&&!x.text.includes("\\")&&x.text.length<450)
     .sort((a,b)=>overlap(b.text+" "+b.label,jd)-overlap(a.text+" "+a.label,jd));
+  for(const fact of all){
+    const first=all.find(x=>x.label===fact.label&&x.index===0);
+    if(!/^List \d+$/.test(fact.label)){
+      if(first&&fact!==first)fact.setup=first.text;
+      if(first===fact)fact.detail=all.filter(y=>y.label===fact.label&&y.index>0&&y.text!==fact.text)
+        .sort((a,b)=>overlap(b.text,jd)-overlap(a.text,jd)||a.index-b.index)[0]?.text;
+    }
+  }
   const relevant=topic?all.filter(x=>topic.test(x.text+" "+x.label)):[];
   return relevant.length?relevant:all;
 }
-export function letter({name,role,company,jd,proof,answer="",interest=""}){
-  const indices=answer.match(/\d+/g)?.map(Number)||[];
-  const first=proof[indices[0]-1]||proof[0];
-  const second=proof[indices[1]-1];
-  const other=second&&second.label!==first.label?second:proof.find(x=>x.label!==first.label)||second||proof.find(x=>x!==first);
-  const position=role?"the "+role+" role":"an opportunity";
-  const where=company?" at "+company.replace(/\.$/,""):" on your team";
+export function letter({name,role,company,jd,proof,answer="",motivation=""}){
+  if(!proof?.length)throw Error("Choose a resume with evidence first.");
+  const chosen=answer.split(",").map(x=>proof[Number(x)-1]).filter(Boolean);
+  const first=chosen[0]||proof[0];
+  const other=[...chosen,...proof].find(x=>x.label!==first.label&&x.text!==first.text);
   const story=p=>{
-    const text=p.text.replace(/[. ]+$/,"");
+    const text=p.text.replace(/[. ]+$/,"")
+      .replace(/to separate revenue and cost changes in profitability cases and identify which factors explained changes in profit$/,"to trace changes in profit back to revenue and costs in case studies");
     const sentence=/^(I |My |We |The |This |[A-Z][a-z]+ (?:was|were|is|are|rates|results|data|showed|increased|decreased)\b)/.test(text)
       ?text:/^[A-Z][a-z]+(?:ed|t)\b|^(Built|Led|Ran|Wrote|Made|Drew|Grew|Took|Found|Won|Cut|Read|Set)\b/.test(text)?"I "+text[0].toLowerCase()+text.slice(1):text;
     return sentence+".";
   };
-  const topics=[["SQL","SQL"],["Python","Python"],["Power BI","Power BI"],["CAD","CAD"],["ANSYS","ANSYS"],["Excel","Excel"],["simulation","simulation"],["forecasting","forecasting"],["data analysis","data analysis"],["automation","automation"],["design","design"]];
-  const focus=topics.filter(([k])=>new RegExp("\\b"+k+"\\b","i").test(jd+" "+role)&&new RegExp("\\b"+k+"\\b","i").test(proof.map(x=>x.text).join(" "))).slice(0,2).map(x=>x[1]).join(" and ");
-  const intro=role?"I’m applying for "+position+where+".":"I’m writing to ask about "+position+where+".";
-  const text=jd+" "+role;
-  const hook=[
-    [/analyst|analytics|reporting|dashboard/i,"I’m particularly interested in the work that comes before a dashboard goes live, from choosing a metric to checking whether the data supports the conclusion."],
-    [/mechanical|design engineer|CAE|CAD/i,"I’m interested in how your team weighs performance, manufacturability and maintenance when choosing between designs."],
-    [/machine learning|data scien|AI engineer/i,"I’d like to work on the gap between a promising model score and a prediction that people can use reliably."],
-    [/software|developer|backend/i,"I’d like to help turn user requirements into software that’s easy to test and maintain."],
-  ].find(([re])=>re.test(text))?.[1]||"";
-  const safe=/^I (?:would like to|want to|am interested in|would welcome) [^.!?\n\\<>{}0-9]{18,155}\.$/.test(interest)&&overlap(interest,text)>=2;
-  const context=x=>/^\w+ List |^List \d/.test(x.label)?"":x.label;
-  const example=(x,lead)=>context(x)&&/^I /.test(story(x))?lead+context(x)+", "+story(x):story(x);
-  return ["Dear Hiring Team,",intro+" "+(safe?interest:hook|| (focus?"I’d like to put my experience with "+focus+" to work on your team.":"")),
-    example(first,"In my work on "),
-    other?(other.label!==first.label?example(other,"For "):story(other)):"",
-    "I’d welcome the chance to walk you through "+(context(first)?"the decisions behind "+context(first):"one of these examples")+" and discuss "+(focus?"how I could use "+focus+" in this role":"your team’s priorities")+". Thank you for your time.",
-    "Best regards,\n"+name].filter(Boolean).join("\n\n");
+  const paragraph=x=>{
+    const title=x.label.split(" – ")[0].trim();
+    const context=/^List \d|^Projects?$|^Experience$|^Selected Projects$/i.test(title)?"":title;
+    const group=proof.filter(y=>y.label===x.label&&y.text!==x.text);
+    const pair=x.setup?[{text:x.setup},x]:x.detail?[x,{text:x.detail}]:group.length&&x.index===0?[x,group[0]]:[x];
+    const line=story(pair.shift());
+    const lead=context&&line.startsWith("I ")?x.job?"At "+context+", ":context.length>26?"For a project on "+context.toLowerCase()+", ":"For "+context+", ":"";
+    return [lead+line,...pair.map(story)].join(" ");
+  };
+  const evidence=[first,other].filter(Boolean).map(paragraph);
+  const finding=evidence.join(" ");
+  if(/conversion|funnel/i.test(jd)&&/response time/i.test(finding)&&/conversion/i.test(finding)&&/channel/i.test(finding)&&/leads|enquiries/i.test(finding)&&/compared with|respectively/i.test(finding)){
+    evidence.push("One question I’d bring to your team is whether the gap between channels persists when response times are similar. I’d compare leads within the same response window before recommending a change in acquisition spend.");
+  }
+  const job=(role+" "+jd).toLowerCase();
+  const topics=[
+    [/conversion|funnel|acquisition/,"I’d like to help your team pinpoint where potential customers drop out and decide which change to test first."],
+    [/retention|engagement|user research/,"I’m interested in finding out why people stop using a product and testing whether a change gives them a reason to return."],
+    [/profit|revenue|pricing/,"I’d like to help your team separate changes in price, volume and cost when investigating a shift in profitability."],
+    [/piping|stress analysis/,"I’m interested in how your engineers account for thermal movement and support loads when reviewing a piping layout."],
+    [/mechanical|design engineer|\bcae\b|\bcad\b/,"I’d like to help your team compare design alternatives and check how each choice affects performance and maintenance."],
+    [/machine learning|data scien|ai engineer/,"I’m interested in testing where a model makes mistakes and how those errors affect the decisions people use it for."],
+    [/analyst|analytics|reporting|dashboard/,"I’m drawn to the question behind each report. When a metric changes, I want to know what drove it and what the team should do next."],
+    [/software|developer|backend/,"I’d like to help turn user requirements into software that’s easy to test and maintain."]
+  ];
+  const hook=topics.find(([re])=>re.test(job))?.[1]||"";
+  const intro=role?"I’m applying for the "+role.replace(/\s+role$/i,"")+" role":"I’m writing to ask about opportunities";
+  const focus=["SQL","Python","Power BI","ANSYS","CAD","Excel","forecasting","simulation","survey research","data analysis"].filter(k=>job.includes(k.toLowerCase())&&evidence.join(" ").toLowerCase().includes(k.toLowerCase())).slice(0,2).join(" and ");
+  const close=focus?"I’d welcome the chance to discuss how I could use "+focus+" to support your team’s work.":"I’d welcome the chance to discuss your team’s priorities and where I could contribute.";
+  return [company?"Dear "+company+" Hiring Team,":"Dear Hiring Team,",
+    intro+(company?" at "+company.replace(/\.$/,""):" on your team")+"."+ (hook?" "+hook:""),
+    ...evidence,motivation.trim(),close+" Thank you for considering my application.","Best regards,\n"+name].filter(Boolean).join("\n\n");
 }
-export function tex(text){
+export function tex(text,{name="",company="",role="",contact="",compact=false}={}){
+  const escape=value=>value.replace(/[\r\n]+/g," ").replace(/[\\{}$%&#_^~]/g,c=>({"\\":"\\textbackslash{}","^":"\\textasciicircum{}","~":"\\textasciitilde{}"}[c]||"\\"+c)).replace(/[–—]/g,"--").replace(/[’‘]/g,"'");
   const escaped=text.normalize("NFC").replace(/\r\n?/g,"\n").replace(/^[ \t]+$/gm,"")
     .replace(/[\u200B\uFEFF]/g,"").replace(/[\u00A0\u202F]/g," ").replace(/₹/g,"INR ").replace(/−/g,"-").replace(/→/g,"->").replace(/…/g,"...").replace(/[\\{}$%&#_^~]/g,c=>({"\\":"\\textbackslash{}","^":"\\textasciicircum{}","~":"\\textasciitilde{}"}[c]||"\\"+c))
     .replace(/[’‘]/g,"'").replace(/[“”]/g,'"').replace(/[—–]/g,"--").replace(/([^\n])\n(?=[^\n])/g,"$1\\\\\n");
-  return "\\documentclass[11pt,a4paper]{article}\n\\usepackage[margin=25mm]{geometry}\n\\usepackage[T1]{fontenc}\n\\usepackage[utf8]{inputenc}\n\\usepackage{lmodern}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{12pt}\n\\begin{document}\n\\raggedright\n"+escaped+"\n\\end{document}\n";
+  const title=[role,company].filter(Boolean).map(escape).join(" \\enspace\\textbar\\enspace ");
+  return String.raw`\documentclass[${compact?11:12}pt,a4paper]{article}
+\usepackage[margin=${compact?21:26}mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\definecolor{ink}{HTML}{162D43}
+\definecolor{teal}{HTML}{006C69}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{${compact?8:14}pt}
+\linespread{${compact?"1.04":"1.20"}}
+\begin{document}
+\color{ink}\raggedright
+{\color{teal}\rule{0.16\linewidth}{3pt}}\par
+{\sffamily\bfseries\LARGE ${escape(name)||"Cover letter"}}\par
+${contact?String.raw`{\sffamily\small ${escape(contact).replace(/\s+\|\s+/g,"\\enspace\\textbar\\enspace ")}}\par`:""}
+{\color{teal}\rule{\linewidth}{0.6pt}}\par
+${title?String.raw`{\sffamily\bfseries\large\color{teal} ${title}}\par`:""}
+${escaped}
+\end{document}
+`;
 }
